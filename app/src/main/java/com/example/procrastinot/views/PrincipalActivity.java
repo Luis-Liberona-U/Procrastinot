@@ -19,6 +19,7 @@ import com.example.procrastinot.R;
 import com.example.procrastinot.models.Tarea;
 import com.example.procrastinot.repositories.TareaRepository;
 import com.example.procrastinot.security.SesionManager;
+import com.google.firebase.auth.FirebaseAuth;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
@@ -86,14 +87,19 @@ public class PrincipalActivity extends AppCompatActivity {
 
 
         // Boton cerrar sesion
+        // Cierra la sesión de Firebase y elimina la referencia local.
         findViewById(R.id.btnCerrarSesion).setOnClickListener(v -> {
+            FirebaseAuth.getInstance().signOut();
             new SesionManager(this).cerrarSesion();
 
             Intent intent = new Intent(this, LoginActivity.class);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-            startActivity(intent);
-        });
 
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK
+            );
+
+            startActivity(intent);
+            finish();
+        });
         // Asignar nombre al titulo
         usuarioId = getIntent().getLongExtra("usuario_id", -1);
         String nombreUsuario = getIntent().getStringExtra("usuario_nombre");

@@ -24,7 +24,7 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
     public static final String DATABASE_NAME = "procrastinot.db";
 
     /** Versión de la base de datos */
-    public static final int DATABASE_VERSION = 2;
+    public static final int DATABASE_VERSION = 3;
 
     /**
      * Crea la tabla de usuarios.
@@ -37,7 +37,8 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
                     Usuarios._ID + " INTEGER PRIMARY KEY AUTOINCREMENT, " +
                     Usuarios.COLUMN_NOMBRE + " TEXT NOT NULL, " +
                     Usuarios.COLUMN_CORREO + " TEXT NOT NULL UNIQUE, " +
-                    Usuarios.COLUMN_PASSWORD_HASH + " TEXT NOT NULL" +
+                    Usuarios.COLUMN_PASSWORD_HASH + " TEXT NOT NULL, " +
+                    Usuarios.COLUMN_FIREBASE_UID + " TEXT" +
                     ")";
 
     /**
@@ -210,6 +211,12 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
         db.execSQL(SQL_CREATE_TAREAS);
         db.execSQL(SQL_CREATE_TAREA_DIAS);
         db.execSQL(SQL_CREATE_REGISTRO_TAREA);
+
+        db.execSQL(
+                "CREATE UNIQUE INDEX idx_usuarios_firebase_uid ON "
+                        + Usuarios.TABLE_NAME
+                        + " (" + Usuarios.COLUMN_FIREBASE_UID + ")"
+        );
     }
 
     /**

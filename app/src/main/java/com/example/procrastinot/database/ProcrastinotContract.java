@@ -26,6 +26,8 @@ public final class ProcrastinotContract {
 
     public static final class Usuarios implements BaseColumns {
 
+        /** Identificador de la cuenta en Firebase Authentication. */
+        public static final String COLUMN_FIREBASE_UID = "firebase_uid";
         public static final String TABLE_NAME = "usuarios";
 
         public static final String COLUMN_NOMBRE = "nombre";

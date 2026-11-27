@@ -16,6 +16,8 @@ import com.example.procrastinot.R;
 import com.example.procrastinot.models.Usuario;
 import com.example.procrastinot.repositories.UsuarioRepository;
 import com.example.procrastinot.security.SesionManager;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 
 /**
  * Muestra la pantalla inicial de Procrastinot.
@@ -75,19 +77,29 @@ public class BienvenidaActivity extends AppCompatActivity {
     }
 
     /**
-     * Busca en segundo plano la cuenta asociada a la sesión guardada.
+     * Recupera el perfil local de la cuenta cuya sesión conserva Firebase.
      *
-     * Abre Principal si la cuenta existe. Si la cuenta ya no existe, elimina el ID guardado y vuelve a habilitar el botón Comenzar.
+     * El UID autenticado determina qué perfil se utiliza en SQLite.
+     * Si falta el perfil local, lo crea sin almacenar la contraseña.
      *
      * @param btnComenzar Botón que permite abrir el inicio de sesión.
      */
     private void restaurarSesion(Button btnComenzar) {
+        FirebaseAuth auth = FirebaseAuth.getInstance();
+        FirebaseUser usuarioFirebase = auth.getCurrentUser();
         SesionManager sesion = new SesionManager(this);
-        long usuarioId = sesion.obtenerUsuarioId();
 
-        if (usuarioId == SesionManager.SIN_SESION) {
+        // Un ID local por sí solo no permite restaurar el acceso.
+        if (usuarioFirebase == null) {
+            sesion.cerrarSesion();
             return;
         }
+
+        String uid = usuarioFirebase.getUid();
+        String correo = usuarioFirebase.getEmail();
+        String nombreFirebase = usuarioFirebase.getDisplayName();
+
+        final String nombre = nombreFirebase == null || nombreFirebase.trim().isEmpty() ? "Usuario" : nombreFirebase.trim();
 
         btnComenzar.setEnabled(false);
 
@@ -95,39 +107,53 @@ public class BienvenidaActivity extends AppCompatActivity {
             UsuarioRepository repository = new UsuarioRepository(getApplicationContext());
 
             try {
-                Usuario usuario = repository.buscarPorId(usuarioId);
+                long usuarioId = repository.guardarPerfilFirebase(
+                        uid, nombre, correo
+                );
 
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) {
                         return;
                     }
 
-                    if (sesion.obtenerUsuarioId() != usuarioId) {
-                        btnComenzar.setEnabled(true);
-                        return;
-                    }
+                    // Comprueba que la cuenta no cambió durante la consulta.
+                    FirebaseUser actual = auth.getCurrentUser();
 
-                    if (usuario == null) {
+                    if (actual == null || !uid.equals(actual.getUid())) {
                         sesion.cerrarSesion();
                         btnComenzar.setEnabled(true);
                         return;
                     }
 
-                    Intent intent = new Intent(this, PrincipalActivity.class);
-                    intent.putExtra("usuario_id", usuario.getId());
-                    intent.putExtra("usuario_nombre", usuario.getNombre());
+                    sesion.guardarSesion(usuarioId);
+
+                    Intent intent = new Intent(
+                            BienvenidaActivity.this,
+                            PrincipalActivity.class
+                    );
+
+                    intent.putExtra("usuario_id", usuarioId);
+                    intent.putExtra("usuario_nombre", nombre);
+
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK
+                    );
+
                     startActivity(intent);
                     finish();
                 });
-            } catch (SQLiteException e) {
+
+            } catch (SQLiteException | IllegalArgumentException e) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) {
                         return;
                     }
 
+                    sesion.cerrarSesion();
                     btnComenzar.setEnabled(true);
-                    Toast.makeText(this, "No se pudo recuperar la sesión", Toast.LENGTH_SHORT).show();
+
+                    Toast.makeText(BienvenidaActivity.this, "No se pudo recuperar el perfil local. Intenta iniciar sesión nuevamente.", Toast.LENGTH_LONG).show();
                 });
+
             } finally {
                 repository.cerrar();
             }
