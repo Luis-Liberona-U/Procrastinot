@@ -17,10 +17,14 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.example.procrastinot.R;
 import com.example.procrastinot.models.Tarea;
+import com.example.procrastinot.repositories.TareaFirebaseRepository;
 import com.example.procrastinot.repositories.TareaRepository;
+import com.example.procrastinot.security.SesionManager;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.timepicker.MaterialTimePicker;
 import com.google.android.material.timepicker.TimeFormat;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
@@ -365,12 +369,13 @@ public class EditarTareaActivity extends AppCompatActivity {
     }
 
     /**
-     * Válida el formulario y solicita la actualización en SQLite.
+     * Válida el formulario y actualiza la tarea en SQLite.
      *
-     * Marca con setError} un nombre vacío o una duración inválida.
-     * Muestra un Toast si falta la repetición o si la selección personalizada no contiene días.
+     * Indica los campos inválidos mediante setError o Toast.
+     * Después solicita el envío asíncrono a Firebase reutilizando el identificador remoto. Si no existe, genera uno y lo guardaprimero en SQLite.
      *
-     * Si SQLite falla o se rechazan los datos, muestra "No se pudieron guardar los cambios".
+     * Cierra el formulario cuando los cambios quedan guardados localmente.
+     * Un fallo en el envío no elimina los cambios locales.
      */
     private void guardarCambios() {
         if (cargando || guardando || tareaOriginal == null) {
@@ -463,12 +468,27 @@ public class EditarTareaActivity extends AppCompatActivity {
         final int horaGuardar = horaInicio;
         final int minutoGuardar = minutoInicio;
 
+        FirebaseUser cuenta = FirebaseAuth.getInstance().getCurrentUser();
+
+        if (cuenta == null || new SesionManager(this).obtenerUsuarioId() != usuarioId) {
+
+            Toast.makeText(this, "Inicia sesión nuevamente para editar la tarea", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        final String firebaseUid = cuenta.getUid();
+
         guardando = true;
         habilitarFormulario(false);
 
-        executor.execute(() -> {TareaRepository repository = new TareaRepository(getApplicationContext());
+        executor.execute(() -> {
+            TareaRepository repository = new TareaRepository(getApplicationContext());
+
+            boolean guardadaLocalmente = false;
 
             try {
+                TareaFirebaseRepository firebase = new TareaFirebaseRepository(firebaseUid);
+
                 boolean actualizada = repository.actualizarTarea(
                         tareaId,
                         usuarioId,
@@ -482,14 +502,52 @@ public class EditarTareaActivity extends AppCompatActivity {
                         diasGuardar
                 );
 
-                mostrarResultado(
-                        actualizada
-                                ? "Cambios guardados"
-                                : "La tarea ya no está disponible",
-                        actualizada
-                );
+                if (!actualizada) {
+                    mostrarResultado("La tarea ya no está disponible", false);
+                    return;
+                }
 
-            } catch (SQLiteException | IllegalArgumentException e) {mostrarResultado("No se pudieron guardar los cambios", false);
+                guardadaLocalmente = true;
+
+                // Recupera los datos actualizados y su identificador remoto.
+                Tarea tarea = repository.obtenerPorId(tareaId, usuarioId);
+
+                if (tarea == null) {
+                    mostrarResultado("Cambios guardados localmente, pero no se pudo preparar el envío", true);
+                    return;
+                }
+
+                // Las tareas anteriores a Firebase todavía pueden no tener ID.
+                if (tarea.getFirebaseId() == null || tarea.getFirebaseId().trim().isEmpty()) {
+
+                    String firebaseId = firebase.generarId();
+
+                    if (!repository.asignarFirebaseId(
+                            tareaId, usuarioId, firebaseId
+                    )) {
+                        mostrarResultado("Cambios guardados localmente, pero no se pudo asociar la tarea a Firebase", true);
+                        return;
+                    }
+
+                    tarea.setFirebaseId(firebaseId);
+                }
+
+                // Reutiliza el ID para actualizar el mismo nodo de Firebase.
+                firebase.guardarTarea(tarea)
+                        .addOnFailureListener(error -> {
+
+                            Toast.makeText(getApplicationContext(), "No se pudieron enviar los cambios a Firebase. Se conservaron en este dispositivo.", Toast.LENGTH_LONG).show();});
+
+                mostrarResultado("Cambios guardados localmente y envío a Firebase solicitado", true);
+
+            } catch (SQLiteException
+                     | IllegalArgumentException
+                     | IllegalStateException e) {
+
+                mostrarResultado(
+                        guardadaLocalmente ? "Cambios guardados localmente, pero no se pudo completar el envío a Firebase" : "No se pudieron guardar los cambios",
+                        guardadaLocalmente
+                );
 
             } finally {
                 repository.cerrar();

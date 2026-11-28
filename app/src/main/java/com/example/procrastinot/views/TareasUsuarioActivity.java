@@ -16,8 +16,12 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.example.procrastinot.R;
 import com.example.procrastinot.adapters.ListaTareaAdapter;
 import com.example.procrastinot.models.Tarea;
+import com.example.procrastinot.repositories.TareaFirebaseRepository;
 import com.example.procrastinot.repositories.TareaRepository;
+import com.example.procrastinot.security.SesionManager;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -174,43 +178,112 @@ public class TareasUsuarioActivity extends AppCompatActivity {
     }
 
     /**
-     * Solicita la eliminación lógica de una tarea del usuario actual.
+     * Elimina lógicamente una tarea en SQLite y solicita su envío a Firebase.
      *
-     * Si se devuelve un resultado, muestra "Tarea eliminada" o "No se pudo eliminar la tarea" y recarga la lista.
-     * Si SQLite lanza una excepción, muestra "Error al eliminar la tarea".
+     * Recupera la tarea antes de ocultarla para conservar sus datos y reutilizar su identificador remoto. Los registros históricos permanecen en SQLite.
      *
-     * @param tareaId Identificador de la tarea seleccionada.
+     * Si falla el envío, conserva la eliminación local.
+     *
+     * @param tareaId Identificador local de la tarea seleccionada.
      */
     private void eliminarTarea(long tareaId) {
+        FirebaseUser cuenta = FirebaseAuth.getInstance().getCurrentUser();
+
+        if (cuenta == null || new SesionManager(this).obtenerUsuarioId() != usuarioId) {
+
+            Toast.makeText(this, "Inicia sesión nuevamente para eliminar la tarea", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        final String firebaseUid = cuenta.getUid();
+
         executor.execute(() -> {
-            TareaRepository repository = new TareaRepository(getApplicationContext());
+            TareaRepository repository =
+                    new TareaRepository(getApplicationContext());
+
+            boolean eliminadaLocalmente = false;
 
             try {
+                TareaFirebaseRepository firebase = new TareaFirebaseRepository(firebaseUid);
+
+                // Debe consultarse antes de eliminarla:
+                // obtenerPorId solo devuelve tareas no eliminadas.
+                Tarea tarea = repository.obtenerPorId(tareaId, usuarioId);
+
+                if (tarea == null) {
+
+                    mostrarResultadoEliminacion("La tarea ya no está disponible");
+                    return;
+                }
+
+                // Asocia también las tareas creadas antes de integrar Firebase.
+                if (tarea.getFirebaseId() == null || tarea.getFirebaseId().trim().isEmpty()) {
+
+                    String firebaseId = firebase.generarId();
+
+                    if (!repository.asignarFirebaseId(
+                            tareaId, usuarioId, firebaseId
+                    )) {
+                        mostrarResultadoEliminacion("No se pudo preparar la eliminación");
+                        return;
+                    }
+
+                    tarea.setFirebaseId(firebaseId);
+                }
+
                 boolean eliminada = repository.eliminarTarea(
                         tareaId,
                         usuarioId
                 );
 
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) {
-                        return;
-                    }
-                    Toast.makeText(TareasUsuarioActivity.this, eliminada ? "Tarea eliminada" : "No se pudo eliminar la tarea", Toast.LENGTH_SHORT).show();
+                if (!eliminada) {
 
-                    cargarTareas();
-                });
+                    mostrarResultadoEliminacion("No se pudo eliminar la tarea");
+                    return;
+                }
 
-            } catch (SQLiteException e) {
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) {
-                        return;
-                    }
-                    Toast.makeText(TareasUsuarioActivity.this, "Error al eliminar la tarea", Toast.LENGTH_LONG).show();
-                });
+                eliminadaLocalmente = true;
+
+                tarea.setEliminada(true);
+                tarea.setActiva(false);
+
+                firebase.guardarTarea(tarea)
+                        .addOnFailureListener(error -> {
+
+                            Toast.makeText(getApplicationContext(), "No se pudo enviar la eliminación a Firebase. Se conservó en este dispositivo.", Toast.LENGTH_LONG).show();
+                        });
+
+                mostrarResultadoEliminacion("Tarea eliminada localmente y envío a Firebase solicitado");
+
+            } catch (SQLiteException
+                     | IllegalArgumentException
+                     | IllegalStateException e) {
+
+                mostrarResultadoEliminacion(
+                        eliminadaLocalmente ? "Tarea eliminada localmente, pero no se pudo completar el envío a Firebase" : "No se pudo eliminar la tarea"
+                );
 
             } finally {
                 repository.cerrar();
             }
+        });
+    }
+
+    /**
+     * Muestra el resultado de la eliminación y recarga la lista.
+     *
+     * @param mensaje Texto que se mostrará al usuario.
+     */
+    private void mostrarResultadoEliminacion(String mensaje) {
+        runOnUiThread(() -> {
+
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+
+            Toast.makeText(this, mensaje, Toast.LENGTH_LONG).show();
+
+            cargarTareas();
         });
     }
 
