@@ -170,6 +170,10 @@ public class TareaRepository {
                 // Convierte cada fila de SQLite en un objeto Tarea.
                 Tarea tarea = new Tarea();
 
+                tarea.setFirebaseId(cursor.getString(
+                        cursor.getColumnIndexOrThrow(Tareas.COLUMN_FIREBASE_ID)
+                ));
+
                 tarea.setId(cursor.getLong(
                         cursor.getColumnIndexOrThrow(Tareas._ID)
                 ));
@@ -407,6 +411,10 @@ public class TareaRepository {
 
             Tarea tarea = new Tarea();
 
+            tarea.setFirebaseId(cursor.getString(
+                    cursor.getColumnIndexOrThrow(Tareas.COLUMN_FIREBASE_ID)
+            ));
+
             tarea.setId(tareaId);
             tarea.setUsuarioId(usuarioId);
 
@@ -577,11 +585,57 @@ public class TareaRepository {
     }
 
     /**
+     * Asocia una tarea local con su identificador en Firebase.
+     *
+     * Solo permite asignarlo si aún no existe o confirmar el mismo valor.
+     *
+     * @param tareaId Identificador de la tarea en SQLite.
+     * @param usuarioId Identificador local del propietario.
+     * @param firebaseId Identificador generado para la tarea en Firebase.
+     * @return true si se encontró y actualizó la tarea; false si no cumple las condiciones.
+     * @throws IllegalArgumentException Si el identificador remoto es null o está vacío.
+     * @throws android.database.sqlite.SQLiteException falla el acceso o la actualización en SQLite.
+     */
+    public boolean asignarFirebaseId(
+            long tareaId,
+            long usuarioId,
+            String firebaseId
+    ) {
+        if (firebaseId == null || firebaseId.trim().isEmpty()) {
+
+            throw new IllegalArgumentException("El identificador de Firebase es obligatorio");
+        }
+
+        SQLiteDatabase db = helper.getWritableDatabase();
+
+        ContentValues valores = new ContentValues();
+        valores.put(Tareas.COLUMN_FIREBASE_ID, firebaseId);
+
+        String filtro = Tareas._ID + " = ? AND "
+                + Tareas.COLUMN_USUARIO_ID + " = ? AND ("
+                + Tareas.COLUMN_FIREBASE_ID + " IS NULL OR "
+                + Tareas.COLUMN_FIREBASE_ID + " = ?)";
+
+        String[] argumentos = {
+                String.valueOf(tareaId),
+                String.valueOf(usuarioId),
+                firebaseId
+        };
+
+        return db.update(
+                Tareas.TABLE_NAME,
+                valores,
+                filtro,
+                argumentos
+        ) == 1;
+    }
+
+
+    /**
      * Cierra el Helper y libera la conexión que administra.
      *
      * Debe llamarse cuando hayan terminado las operaciones del repositorio.
      */
-
     public void cerrar() {
         helper.close();
     }

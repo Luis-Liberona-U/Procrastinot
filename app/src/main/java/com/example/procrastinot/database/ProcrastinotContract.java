@@ -48,6 +48,11 @@ public final class ProcrastinotContract {
 
         public static final String TABLE_NAME = "tareas";
 
+        /** Identificador de la tarea en Firebase Realtime Database. */
+        public static final String COLUMN_FIREBASE_ID = "firebase_id";
+
+
+
         /** Identificador del usuario propietario de la tarea. */
         public static final String COLUMN_USUARIO_ID = "usuario_id";
         public static final String COLUMN_NOMBRE = "nombre";
