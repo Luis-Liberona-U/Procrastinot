@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.example.procrastinot.R;
 import com.example.procrastinot.models.Tarea;
+import com.example.procrastinot.notifications.RecordatorioScheduler;
 import com.example.procrastinot.repositories.TareaFirebaseRepository;
 import com.example.procrastinot.repositories.TareaRepository;
 import com.example.procrastinot.security.SesionManager;
@@ -515,6 +516,19 @@ public class EditarTareaActivity extends AppCompatActivity {
                 if (tarea == null) {
                     mostrarResultado("Cambios guardados localmente, pero no se pudo preparar el envío", true);
                     return;
+                }
+
+                try {
+                    boolean programado = RecordatorioScheduler.reprogramar(getApplicationContext(), tarea);
+
+                    if (!programado) {
+
+                        runOnUiThread(() -> Toast.makeText(getApplicationContext(), "Cambios guardados, pero no se pudo actualizar el recordatorio", Toast.LENGTH_LONG).show());
+                    }
+
+                } catch (SecurityException | java.time.DateTimeException e) {
+
+                    runOnUiThread(() -> Toast.makeText(getApplicationContext(), "Cambios guardados, pero no se pudo actualizar el recordatorio", Toast.LENGTH_LONG).show());
                 }
 
                 // Las tareas anteriores a Firebase todavía pueden no tener ID.

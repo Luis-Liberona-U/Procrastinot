@@ -23,6 +23,7 @@ import java.time.format.DateTimeParseException;
  * la programación exacta, programa un aviso aproximado.
  *
  * Al dispararse la alarma, Android activa RecordatorioReceiver, que se encarga de publicar la notificación.
+ *
  */
 public final class RecordatorioScheduler {
 
@@ -158,4 +159,83 @@ public final class RecordatorioScheduler {
         return Tarea.DIARIA.equals(repeticion) || (Tarea.DIAS_SEMANA.equals(repeticion) && dias != null && dias.length == 7
                 && dias[fecha.getDayOfWeek().getValue() - 1]);
     }
+
+    /**
+     * Cancela el aviso programado de una tarea.
+     *
+     * @param context Contexto para acceder al servicio de alarmas.
+     * @param usuarioId Identificador local del propietario.
+     * @param tareaId Identificador local de la tarea.
+     * @return true si no existe aviso o se canceló y false si falta el servicio.
+     * @throws SecurityException Si Android rechaza la operación.
+     */
+    public static boolean cancelar(Context context, long usuarioId, long tareaId) {
+
+        AlarmManager alarmas = context.getSystemService(AlarmManager.class);
+
+        if (alarmas == null) {
+            return false;
+        }
+
+        Intent intent = new Intent(context, RecordatorioReceiver.class);
+        intent.setData(Uri.parse("procrastinot://recordatorio/" + usuarioId + "/" + tareaId));
+
+        PendingIntent aviso = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+
+        if (aviso != null) {
+            alarmas.cancel(aviso);
+            aviso.cancel();
+        }
+
+        return true;
+    }
+
+    /**
+     * Reemplaza el aviso anterior con la configuración actual de la tarea.
+     *
+     * Las tareas desactivadas, eliminadas o de una sola vez ya pasada quedan sin una alarma futura.
+     *
+     * @param context Contexto para acceder al servicio de alarmas.
+     * @param tarea Configuración local actualizada.
+     * @return true si dejó la programación correspondiente; false si falló.
+     * @throws SecurityException Si Android rechaza la operación.
+     * @throws java.time.DateTimeException Si la fecha u hora son inválidas.
+     */
+    public static boolean reprogramar(Context context, Tarea tarea) {
+        if (tarea == null || tarea.getId() <= 0 || tarea.getUsuarioId() <= 0) {
+            return false;
+        }
+
+        if (!cancelar(context, tarea.getUsuarioId(), tarea.getId())) {
+            return false;
+        }
+
+        if (!tarea.isActiva() || tarea.isEliminada()) {
+            return true;
+        }
+
+        if (Tarea.UNA_VEZ.equals(tarea.getRepeticion())) {
+            if (tarea.getFechaUnica() == null) {
+                return false;
+            }
+
+            long inicio = calcularInicio(tarea.getFechaUnica(), tarea.getHoraInicio(), tarea.getMinutoInicio());
+
+            if (inicio <= System.currentTimeMillis()) {
+                return true;
+            }
+        }
+
+        return programarProxima(
+                context,
+                tarea.getUsuarioId(),
+                tarea.getId(),
+                tarea.getRepeticion(),
+                tarea.getFechaUnica(),
+                tarea.getHoraInicio(),
+                tarea.getMinutoInicio(),
+                tarea.getDias()
+        );
+    }
+
 }
