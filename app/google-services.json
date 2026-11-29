@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "494745067944",
+    "project_id": "procastinot-525c7",
+    "storage_bucket": "procastinot-525c7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:494745067944:android:ea3cad8eac9a1d7946fd9d",
+        "android_client_info": {
+          "package_name": "com.example.procrastinot"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAR9OTwtevnQAX0LgMwJ_nU2ttBsPjITlo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

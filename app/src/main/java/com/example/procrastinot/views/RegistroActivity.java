@@ -16,6 +16,10 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.example.procrastinot.R;
 import com.example.procrastinot.repositories.UsuarioRepository;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseAuthUserCollisionException;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.auth.UserProfileChangeRequest;
 
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -82,16 +86,13 @@ public class RegistroActivity extends AppCompatActivity {
 
 
     /**
-     * Válida el formulario y solicita la creación de la cuenta.
+     * Válida el formulario, crea la cuenta en Firebase y guarda su perfil local.
      *
-     * Quita los espacios de los extremos del nombre y del correo, y convierte el correo a minúsculas. La contraseña se compara con la confirmación tal como se ingresó.
-     * Si el formulario es válido, comprueba en segundo plano si el correo ya existe e intenta guardar la cuenta si está disponible.
+     * La contraseña se envía a Firebase Authentication y no se guarda en SQLite.
      */
     private void registrarCuenta() {
         String nombre = edtNombre.getText().toString().trim();
-
         String correo = edtCorreo.getText().toString().trim().toLowerCase(Locale.ROOT);
-
         String contrasena = edtContrasena.getText().toString();
         String confirmacion = edtConfirmacion.getText().toString();
 
@@ -107,8 +108,8 @@ public class RegistroActivity extends AppCompatActivity {
             return;
         }
 
-        if (contrasena.isEmpty()) {
-            edtContrasena.setError("Ingresa una contraseña");
+        if (contrasena.length() < 6) {
+            edtContrasena.setError("Ingresa al menos seis caracteres");
             edtContrasena.requestFocus();
             return;
         }
@@ -121,33 +122,43 @@ public class RegistroActivity extends AppCompatActivity {
 
         btnCrearCuenta.setEnabled(false);
 
-        executor.execute(() -> {
-            UsuarioRepository repository = new UsuarioRepository(getApplicationContext());
+        FirebaseAuth auth = FirebaseAuth.getInstance();
 
-            try {
-                if (repository.existeCorreo(correo)) {
-                    mostrarResultado("Este correo ya está registrado", false);
-                    return;
-                }
+        auth.createUserWithEmailAndPassword(correo, contrasena)
+                .addOnCompleteListener(task -> {
+                    if (!task.isSuccessful()) {
+                        String mensaje = task.getException()
+                                instanceof FirebaseAuthUserCollisionException
+                                ? "Este correo ya está registrado" : "No se pudo crear la cuenta. Revisa tu conexión y los requisitos de contraseña de Firebase.";
 
-                long id = repository.registrarUsuario(
-                        nombre,
-                        correo,
-                        contrasena
-                );
+                        mostrarResultado(mensaje, false);
+                        return;
+                    }
 
-                if (id == -1) {
-                    mostrarResultado("No se pudo crear la cuenta", false);
-                } else {
-                    mostrarResultado("Cuenta creada correctamente", true);
-                }
+                    FirebaseUser usuario = task.getResult().getUser();
 
-            } catch (SQLiteException e) {
-                mostrarResultado("Error al guardar la cuenta", false);
-            } finally {
-                repository.cerrar();
-            }
-        });
+                    if (usuario == null) {
+                        auth.signOut();
+                        mostrarResultado("No se pudo recuperar la cuenta creada", false);
+                        return;
+                    }
+
+                    UserProfileChangeRequest perfil = new UserProfileChangeRequest.Builder().setDisplayName(nombre).build();
+
+                    usuario.updateProfile(perfil)
+                            .addOnCompleteListener(perfilTask -> {
+                                if (!perfilTask.isSuccessful()) {
+                                    auth.signOut();
+
+                                    mostrarResultado("La cuenta se creó, pero no se pudo guardar el nombre. No vuelvas a registrarla.",
+                                            false
+                                    );
+                                    return;
+                                }
+
+                                guardarPerfilLocal(usuario.getUid(), nombre, correo);
+                            });
+                });
     }
 
     /**
@@ -173,6 +184,39 @@ public class RegistroActivity extends AppCompatActivity {
                 finish();
             }
         });
+    }
+
+    /**
+     * Guarda el perfil de Firebase en SQLite fuera del hilo principal.
+     *
+     * @param uid Identificador de la cuenta creada en Firebase.
+     * @param nombre Nombre del usuario.
+     * @param correo Correo electrónico de la cuenta.
+     */
+    private void guardarPerfilLocal(String uid, String nombre, String correo) {
+        // El guardado puede terminar aunque Android destruya esta pantalla.
+        new Thread(() -> {
+            UsuarioRepository repository = new UsuarioRepository(getApplicationContext());
+
+            String mensaje;
+
+            try {
+                repository.guardarPerfilFirebase(uid, nombre, correo);
+                mensaje = "Cuenta creada correctamente";
+            } catch (SQLiteException | IllegalArgumentException e) {
+                android.util.Log.e("Registro", "No se pudo guardar el perfil local", e);
+
+                mensaje = "La cuenta se creó en Firebase, pero falló el perfil local. Podrás recuperarlo al iniciar sesión.";
+            } finally {
+                repository.cerrar();
+            }
+
+            // Mantiene el flujo actual: después del registro vuelve al login.
+            FirebaseAuth.getInstance().signOut();
+
+            // La cuenta ya existe en Firebase, incluso si falló SQLite.
+            mostrarResultado(mensaje, true);
+        }).start();
     }
 
 

@@ -24,6 +24,11 @@ public class Tarea {
     /** Identificador de la tarea en SQLite. */
     private long id;
 
+
+    /** Identificador en Firebase, null si todavía no se ha asociado. */
+    private String firebaseId;
+
+
     /** Identificador del usuario propietario de la tarea. */
     private long usuarioId;
 
@@ -125,6 +130,24 @@ public class Tarea {
 
     public void setId(long id) {
         this.id = id;
+    }
+
+    /**
+     * Obtiene el identificador de la tarea en Firebase.
+     *
+     * @return Identificador remoto o null si todavía no se ha asociado.
+     */
+    public String getFirebaseId() {
+        return firebaseId;
+    }
+
+    /**
+     * Asigna el identificador de la tarea en Firebase.
+     *
+     * @param firebaseId Identificador remoto de la tarea.
+     */
+    public void setFirebaseId(String firebaseId) {
+        this.firebaseId = firebaseId;
     }
 
     public long getUsuarioId() {

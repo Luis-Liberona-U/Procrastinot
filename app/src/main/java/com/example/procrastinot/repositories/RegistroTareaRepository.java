@@ -93,6 +93,8 @@ public class RegistroTareaRepository {
 
             ContentValues valores = new ContentValues();
 
+            valores.put(RegistroTarea.COLUMN_SYNC_PENDIENTE, 1);
+
             valores.put(RegistroTarea.COLUMN_TAREA_ID, tareaId);
             valores.put(
                     RegistroTarea.COLUMN_INICIO_PROGRAMADO,
@@ -212,6 +214,24 @@ public class RegistroTareaRepository {
                     )
             ));
 
+            registro.setFirebaseId(cursor.getString(
+                    cursor.getColumnIndexOrThrow(
+                            RegistroTarea.COLUMN_FIREBASE_ID
+                    )
+            ));
+
+            registro.setFotoAntesUrl(cursor.getString(
+                    cursor.getColumnIndexOrThrow(
+                            RegistroTarea.COLUMN_FOTO_ANTES_URL
+                    )
+            ));
+
+            registro.setFotoDespuesUrl(cursor.getString(
+                    cursor.getColumnIndexOrThrow(
+                            RegistroTarea.COLUMN_FOTO_DESPUES_URL
+                    )
+            ));
+
             return registro;
         }
     }
@@ -239,6 +259,7 @@ public class RegistroTareaRepository {
         SQLiteDatabase db = helper.getWritableDatabase();
 
         ContentValues valores = new ContentValues();
+        valores.put(RegistroTarea.COLUMN_SYNC_PENDIENTE, 1);
         valores.put(RegistroTarea.COLUMN_FIN_REAL, finReal);
 
         String filtro = RegistroTarea._ID + " = ? AND "
@@ -289,6 +310,7 @@ public class RegistroTareaRepository {
         SQLiteDatabase db = helper.getWritableDatabase();
 
         ContentValues valores = new ContentValues();
+        valores.put(RegistroTarea.COLUMN_SYNC_PENDIENTE, 1);
         valores.put(RegistroTarea.COLUMN_FOTO_DESPUES, fotoDespues);
 
         valores.put(
@@ -436,6 +458,125 @@ public class RegistroTareaRepository {
 
         return registros;
     }
+
+    /**
+     * Asocia una realización local con su identificador remoto.
+     *
+     * Comprueba que pertenece al usuario y evita reemplazar un identificador remoto diferente.
+     *
+     *
+     * @param registroId Identificador local de la realización.
+     * @param usuarioId Identificador local del propietario.
+     * @param firebaseId Identificador de la realización en Firebase.
+     * @return true si actualizó una fila y false si no cumple el filtro.
+     * @throws IllegalArgumentException Si el identificador es null o vacío.
+     * @throws android.database.sqlite.SQLiteException Si falla el acceso o la actualización.
+     */
+    public boolean asignarFirebaseId(
+            long registroId,
+            long usuarioId,
+            String firebaseId
+    ) {
+        if (firebaseId == null || firebaseId.trim().isEmpty()) {
+            throw new IllegalArgumentException("El identificador de Firebase es obligatorio");
+        }
+
+        SQLiteDatabase db = helper.getWritableDatabase();
+
+        ContentValues valores = new ContentValues();
+        valores.put(RegistroTarea.COLUMN_FIREBASE_ID, firebaseId);
+
+        String filtro = RegistroTarea._ID + " = ? AND ("
+                + RegistroTarea.COLUMN_FIREBASE_ID + " IS NULL OR "
+                + RegistroTarea.COLUMN_FIREBASE_ID + " = ?) AND "
+                + RegistroTarea.COLUMN_TAREA_ID + " IN (SELECT "
+                + Tareas._ID + " FROM " + Tareas.TABLE_NAME
+                + " WHERE " + Tareas.COLUMN_USUARIO_ID + " = ?)";
+
+        String[] argumentos = {
+                String.valueOf(registroId),
+                firebaseId,
+                String.valueOf(usuarioId)
+        };
+
+        return db.update(
+                RegistroTarea.TABLE_NAME,
+                valores,
+                filtro,
+                argumentos
+        ) == 1;
+    }
+
+    /**
+     * Guarda las URL y confirma la sincronización de un resultado completado.
+     *
+     * Comprueba el propietario y que los tiempos y las fotos locales
+     * coincidan con los datos enviados. Conserva las rutas locales.
+     *
+     * @param usuarioId Identificador local del propietario.
+     * @param enviado Registro enviado, con identificador remoto y URL.
+     * @return true si confirmó el registro; false si sus datos cambiaron.
+     * @throws IllegalArgumentException Si faltan datos remotos.
+     * @throws android.database.sqlite.SQLiteException
+     *         Si falla la actualización.
+     */
+    public boolean confirmarResultadoRemoto(long usuarioId, com.example.procrastinot.models.RegistroTarea enviado) {
+
+        if (enviado == null
+                || enviado.getFirebaseId() == null
+                || enviado.getFotoAntesUrl() == null
+                || enviado.getFotoDespuesUrl() == null
+                || enviado.getInicioReal() == null
+                || enviado.getFinReal() == null) {
+
+            throw new IllegalArgumentException("Faltan datos del resultado remoto");
+        }
+
+        SQLiteDatabase db = helper.getWritableDatabase();
+
+        ContentValues valores = new ContentValues();
+        valores.put(
+                RegistroTarea.COLUMN_FOTO_ANTES_URL,
+                enviado.getFotoAntesUrl()
+        );
+        valores.put(
+                RegistroTarea.COLUMN_FOTO_DESPUES_URL,
+                enviado.getFotoDespuesUrl()
+        );
+        valores.put(RegistroTarea.COLUMN_SYNC_PENDIENTE, 0);
+
+        String filtro = RegistroTarea._ID + " = ? AND "
+                + RegistroTarea.COLUMN_FIREBASE_ID + " = ? AND "
+                + RegistroTarea.COLUMN_ESTADO + " = ? AND "
+                + RegistroTarea.COLUMN_INICIO_REAL + " = ? AND "
+                + RegistroTarea.COLUMN_FIN_REAL + " = ? AND "
+                + RegistroTarea.COLUMN_FOTO_ANTES + " = ? AND "
+                + RegistroTarea.COLUMN_FOTO_DESPUES + " = ? AND "
+                + RegistroTarea.COLUMN_TAREA_ID + " IN (SELECT "
+                + Tareas._ID + " FROM " + Tareas.TABLE_NAME
+                + " WHERE " + Tareas.COLUMN_USUARIO_ID + " = ?)";
+
+        String[] argumentos = {
+                String.valueOf(enviado.getId()),
+                enviado.getFirebaseId(),
+                com.example.procrastinot.models.RegistroTarea.COMPLETADA,
+                String.valueOf(enviado.getInicioReal()),
+                String.valueOf(enviado.getFinReal()),
+                enviado.getFotoAntes(),
+                enviado.getFotoDespues(),
+                String.valueOf(usuarioId)
+        };
+
+        return db.update(
+                RegistroTarea.TABLE_NAME,
+                valores,
+                filtro,
+                argumentos
+        ) == 1;
+    }
+
+
+
 
     /**
      * Cierra el Helper y libera la conexión que administra.

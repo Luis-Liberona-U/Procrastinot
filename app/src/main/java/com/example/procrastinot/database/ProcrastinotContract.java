@@ -26,6 +26,8 @@ public final class ProcrastinotContract {
 
     public static final class Usuarios implements BaseColumns {
 
+        /** Identificador de la cuenta en Firebase Authentication. */
+        public static final String COLUMN_FIREBASE_UID = "firebase_uid";
         public static final String TABLE_NAME = "usuarios";
 
         public static final String COLUMN_NOMBRE = "nombre";
@@ -45,6 +47,13 @@ public final class ProcrastinotContract {
     public static final class Tareas implements BaseColumns {
 
         public static final String TABLE_NAME = "tareas";
+
+        /** Identificador de la tarea en Firebase Realtime Database. */
+        public static final String COLUMN_FIREBASE_ID = "firebase_id";
+
+        /** 1 Sí hay cambios locales pendientes de confirmar en Firebase 0 si no. */
+        public static final String COLUMN_SYNC_PENDIENTE = "sync_pendiente";
+
 
         /** Identificador del usuario propietario de la tarea. */
         public static final String COLUMN_USUARIO_ID = "usuario_id";
@@ -128,6 +137,19 @@ public final class ProcrastinotContract {
 
         /** Ruta del archivo de la fotografía final. */
         public static final String COLUMN_FOTO_DESPUES = "foto_despues";
+
+        /** Identificador de la realización en Firebase. */
+        public static final String COLUMN_FIREBASE_ID = "firebase_id";
+
+        /** URL de la fotografía inicial en Firebase Storage. */
+        public static final String COLUMN_FOTO_ANTES_URL = "foto_antes_url";
+
+        /** URL de la fotografía final en Firebase Storage. */
+        public static final String COLUMN_FOTO_DESPUES_URL = "foto_despues_url";
+
+        /** 1 si hay cambios pendientes de sincronizar; 0 si no. */
+        public static final String COLUMN_SYNC_PENDIENTE = "sync_pendiente";
+
 
         private RegistroTarea() {
         }

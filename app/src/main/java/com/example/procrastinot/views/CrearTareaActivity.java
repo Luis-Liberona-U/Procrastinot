@@ -21,11 +21,16 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.example.procrastinot.R;
+import com.example.procrastinot.models.Tarea;
 import com.example.procrastinot.notifications.RecordatorioScheduler;
+import com.example.procrastinot.repositories.TareaFirebaseRepository;
 import com.example.procrastinot.repositories.TareaRepository;
+import com.example.procrastinot.security.SesionManager;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.timepicker.MaterialTimePicker;
 import com.google.android.material.timepicker.TimeFormat;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
@@ -258,13 +263,13 @@ public class CrearTareaActivity extends AppCompatActivity {
     }
 
     /**
-     * Valida el formulario, prepara la repetición y guarda la tarea en SQLite.
+     * Válida el formulario y guarda la tarea en SQLite.
      *
-     * Marca con setError los problemas del nombre o de la duración.
-     * Muestra un Toast si falta la hora, la opción de repetición o algún día en la selección personalizada. La descripción es opcional.
+     * Después programa su recordatorio, asocia un identificador remoto y solicita el envío asíncrono a Firebase Realtime Database.
+     * Si falla el envío, conserva la tarea local.
      *
-     * Si los datos son válidos, deshabilita el botón mientras guarda.
-     * Los errores de SQLite o los argumentos inválidos rechazados por el repositorio se comunican con "No se pudo guardar la tarea".
+     * Los campos inválidos se indican mediante setError o Toast.
+     * El formulario se cierra cuando la tarea ya está guardada localmente.
      */
     private void guardarTarea() {
         String nombre = edtNombreTarea.getText().toString().trim();
@@ -350,12 +355,26 @@ public class CrearTareaActivity extends AppCompatActivity {
         final int horaGuardar = horaInicio;
         final int minutoGuardar = minutoInicio;
 
+        FirebaseUser cuenta = FirebaseAuth.getInstance().getCurrentUser();
+
+        if (cuenta == null || new SesionManager(this).obtenerUsuarioId() != usuarioId) {
+
+            Toast.makeText(this, "Inicia sesión nuevamente para guardar la tarea", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        final String firebaseUid = cuenta.getUid();
+
         btnGuardarTarea.setEnabled(false);
 
         executor.execute(() -> {
             TareaRepository repository = new TareaRepository(getApplicationContext());
 
+            boolean guardadaLocalmente = false;
+
             try {
+                TareaFirebaseRepository firebase = new TareaFirebaseRepository(firebaseUid);
+
                 long tareaId = repository.crearTarea(
                         usuarioId,
                         nombre,
@@ -373,7 +392,11 @@ public class CrearTareaActivity extends AppCompatActivity {
                     return;
                 }
 
+                guardadaLocalmente = true;
+
+                // Los recordatorios siguen funcionando con el ID local.
                 boolean programado;
+
                 try {
                     programado = RecordatorioScheduler.programarProxima(
                             getApplicationContext(),
@@ -385,18 +408,45 @@ public class CrearTareaActivity extends AppCompatActivity {
                             minutoGuardar,
                             diasGuardar
                     );
-
                 } catch (SecurityException | IllegalArgumentException e) {
-                    android.util.Log.e("CrearTarea", "Error al programar el aviso", e);
                     programado = false;
                 }
 
+                // Guarda primero la asociación local y después envía a Firebase.
+                String firebaseId = firebase.generarId();
 
-                mostrarResultadoGuardado(programado ? "Tarea guardada correctamente" : "Tarea guardada, pero no se pudo programar el aviso", true);
+                if (!repository.asignarFirebaseId(
+                        tareaId, usuarioId, firebaseId
+                )) {
+                    mostrarResultadoGuardado("Tarea guardada localmente, pero no se pudo asociar a Firebase", true);
+                    return;
+                }
 
+                Tarea tarea = repository.obtenerPorId(tareaId, usuarioId);
 
-            } catch (SQLiteException | IllegalArgumentException e) {
-                mostrarResultadoGuardado("No se pudo guardar la tarea", false);
+                if (tarea == null) {
+                    mostrarResultadoGuardado("Tarea guardada localmente, pero no se pudo preparar el envío", true);
+                    return;
+                }
+
+                // El envío es asíncrono: no bloquea el formulario sin conexión.
+                firebase.guardarYConfirmar(getApplicationContext(), tarea).addOnFailureListener(error -> {
+
+                            Toast.makeText(getApplicationContext(), "No se pudo completar la sincronización. Los cambios se conservaron en este dispositivo.", Toast.LENGTH_LONG).show();
+                        });
+
+                mostrarResultadoGuardado(
+                        programado ? "Tarea guardada localmente y envío a Firebase solicitado" : "Tarea guardada y envío solicitado, pero no se pudo programar el aviso",true
+                );
+
+            } catch (SQLiteException
+                     | IllegalArgumentException
+                     | IllegalStateException e) {
+
+                mostrarResultadoGuardado(
+                        guardadaLocalmente ? "Tarea guardada localmente, pero no se pudo completar el envío a Firebase" : "No se pudo guardar la tarea",
+                        guardadaLocalmente
+                );
 
             } finally {
                 repository.cerrar();

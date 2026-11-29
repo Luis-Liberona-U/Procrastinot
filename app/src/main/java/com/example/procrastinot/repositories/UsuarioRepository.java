@@ -182,4 +182,67 @@ public class UsuarioRepository {
             return new Usuario(cursor.getLong(0), cursor.getString(1), cursor.getString(2));
         }
     }
+
+    /**
+     * Obtiene o crea el perfil local de una cuenta autenticada con Firebase.
+     *
+     * Conserva el ID  local para relacionar el usuario con sus tareas.
+     *
+     * @param firebaseUid UID obtenido de Firebase Authentication.
+     * @param nombre Nombre del usuario.
+     * @param correo Correo de la cuenta autenticada.
+     * @return ID del perfil local existente o recién creado.
+     * @throws IllegalArgumentException Si falta el UID, el nombre o el correo.
+     * @throws android.database.sqlite.SQLiteException Si falla la consulta o la inserción en SQLite.
+     */
+    public long guardarPerfilFirebase(
+            String firebaseUid,
+            String nombre,
+            String correo
+    ) {
+        if (firebaseUid == null || firebaseUid.trim().isEmpty() || nombre == null || nombre.trim().isEmpty() || correo == null || correo.trim().isEmpty()) {
+            throw new IllegalArgumentException("El UID, el nombre y el correo son obligatorios");
+        }
+
+        SQLiteDatabase db = helper.getWritableDatabase();
+        db.beginTransaction();
+
+        try {
+            // Recupera el ID local si esta cuenta ya existe en el dispositivo.
+            try (Cursor cursor = db.query(
+                    Usuarios.TABLE_NAME,
+                    new String[]{Usuarios._ID},
+                    Usuarios.COLUMN_FIREBASE_UID + " = ?",
+                    new String[]{firebaseUid},
+                    null,
+                    null,
+                    null
+            )) {
+                if (cursor.moveToFirst()) {
+                    long usuarioId = cursor.getLong(cursor.getColumnIndexOrThrow(Usuarios._ID));
+
+                    db.setTransactionSuccessful();
+                    return usuarioId;
+                }
+            }
+
+            ContentValues valores = new ContentValues();
+            valores.put(Usuarios.COLUMN_FIREBASE_UID, firebaseUid);
+            valores.put(Usuarios.COLUMN_NOMBRE, nombre.trim());
+            valores.put(Usuarios.COLUMN_CORREO, correo.trim());
+
+            valores.put(Usuarios.COLUMN_PASSWORD_HASH, "");
+
+            long usuarioId = db.insertOrThrow(
+                    Usuarios.TABLE_NAME,
+                    null,
+                    valores
+            );
+
+            db.setTransactionSuccessful();
+            return usuarioId;
+        } finally {
+            db.endTransaction();
+        }
+    }
 }

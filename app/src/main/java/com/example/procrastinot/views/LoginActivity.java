@@ -19,6 +19,8 @@ import com.example.procrastinot.R;
 import com.example.procrastinot.models.Usuario;
 import com.example.procrastinot.repositories.UsuarioRepository;
 import com.example.procrastinot.security.SesionManager;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -27,8 +29,10 @@ import java.util.concurrent.Executors;
 /**
  * Muestra la pantalla de inicio de sesión de Procrastinot.
  *
- * Comprueba que el usuario ingrese un correo y una contraseña y consulta las credenciales en SQLite a traves de la clase UsuarioRepository.
- * Si coinciden, abre PrincipalActivity con el ID y el nombre del usuario. También ofrece acceso RegistroActivity.
+ * Comprueba que el usuario ingrese un correo y una contraseña.
+ * Firebase Authentication verifica el correo y la contraseña.
+ * Después, UsuarioRepository obtiene o crea el perfil en SQLite, conservando el ID local utilizado para relacionar las tareas.
+ * Si el acceso es correcto, abre PrincipalActivity con el ID local y el nombre del usuario. También permite abrir RegistroActivity.
  */
 public class LoginActivity extends AppCompatActivity {
 
@@ -85,79 +89,122 @@ public class LoginActivity extends AppCompatActivity {
 
             // Evita otro intento mientras se consulta la base de datos
             btnLogin.setEnabled(false);
+            txtIrARegistro.setEnabled(false);
+            edtEmail.setEnabled(false);
+            edtPassword.setEnabled(false);
 
-            executor.execute(() -> {
-                UsuarioRepository repository = new UsuarioRepository(getApplicationContext());
+            FirebaseAuth auth = FirebaseAuth.getInstance();
 
-                try {
-                    if (!repository.existeCorreo(correo)) {
-                        runOnUiThread(() -> {
-                            if (isFinishing() || isDestroyed()) {
-                                return;
-                            }
+            // Firebase comprueba el correo y la contraseña.
+            auth.signInWithEmailAndPassword(correo, contrasena)
+                    .addOnCompleteListener(task -> {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+
+                        if (!task.isSuccessful()) {
+                            btnLogin.setEnabled(true);
+                            txtIrARegistro.setEnabled(true);
+                            edtEmail.setEnabled(true);
+                            edtPassword.setEnabled(true);
+
+                            Toast.makeText(LoginActivity.this, "No se pudo iniciar sesión. Revisa tus credenciales y la conexión a internet.", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+
+                        FirebaseUser usuarioFirebase = task.getResult().getUser();
+
+                        if (usuarioFirebase == null) {
+                            auth.signOut();
 
                             btnLogin.setEnabled(true);
+                            txtIrARegistro.setEnabled(true);
+                            edtEmail.setEnabled(true);
+                            edtPassword.setEnabled(true);
 
-                            edtEmail.setError("No existe una cuenta con este correo");
-                            edtEmail.requestFocus();
+                            Toast.makeText(LoginActivity.this, "No se pudo recuperar el usuario", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+
+                        String uid = usuarioFirebase.getUid();
+                        String correoFirebase = usuarioFirebase.getEmail();
+                        String nombreFirebase = usuarioFirebase.getDisplayName();
+
+                        final String nombre = nombreFirebase == null || nombreFirebase.trim().isEmpty() ? "Usuario" : nombreFirebase.trim();
+
+                        // SQLite sigue trabajando fuera del hilo principal.
+                        executor.execute(() -> {
+                            UsuarioRepository repository = new UsuarioRepository(getApplicationContext());
+
+                            try {
+                                long usuarioId = repository.guardarPerfilFirebase(
+                                        uid,
+                                        nombre,
+                                        correoFirebase
+                                );
+
+                                runOnUiThread(() -> {
+                                    if (isFinishing() || isDestroyed()) {
+                                        return;
+                                    }
+
+                                    FirebaseUser actual = auth.getCurrentUser();
+
+                                    if (actual == null || !uid.equals(actual.getUid())) {
+                                        btnLogin.setEnabled(true);
+                                        txtIrARegistro.setEnabled(true);
+                                        edtEmail.setEnabled(true);
+                                        edtPassword.setEnabled(true);
+
+                                        Toast.makeText(LoginActivity.this, "La sesión cambió. Intenta ingresar nuevamente.", Toast.LENGTH_SHORT).show();
+                                        return;
+                                    }
+
+                                    // Conserva el ID local que utilizan las tareas.
+                                    new SesionManager(LoginActivity.this)
+                                            .guardarSesion(usuarioId);
+
+                                    Intent intent = new Intent(
+                                            LoginActivity.this,
+                                            PrincipalActivity.class
+                                    );
+
+                                    intent.putExtra("usuario_id", usuarioId);
+                                    intent.putExtra("usuario_nombre", nombre);
+
+                                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK
+                                    );
+
+                                    startActivity(intent);
+                                    finish();
+                                });
+
+                            } catch (SQLiteException | IllegalArgumentException e) {
+                                runOnUiThread(() -> {
+                                    if (isFinishing() || isDestroyed()) {
+                                        return;
+                                    }
+
+                                    auth.signOut();
+                                    new SesionManager(LoginActivity.this).cerrarSesion();
+
+                                    btnLogin.setEnabled(true);
+                                    txtIrARegistro.setEnabled(true);
+                                    edtEmail.setEnabled(true);
+                                    edtPassword.setEnabled(true);
+
+                                    Toast.makeText(LoginActivity.this, "La autenticación fue correcta, pero no se pudo preparar el perfil local. Intenta nuevamente.", Toast.LENGTH_LONG).show();
+                                });
+
+                            } finally {
+                                repository.cerrar();
+                            }
                         });
-
-                        return;
-                    }
-
-                    Usuario usuario = repository.iniciarSesion(
-                            correo,
-                            contrasena
-                    );
-
-                    runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed()) {
-                            return;
-                        }
-
-                        btnLogin.setEnabled(true);
-
-                        if (usuario == null) {
-                            edtPassword.setError("Contraseña incorrecta");
-                            edtPassword.requestFocus();
-                            return;
-                        }
-
-                        // Sesiones
-                        new SesionManager(this).guardarSesion(usuario.getId());
-
-                        Intent intent = new Intent(
-                                LoginActivity.this,
-                                PrincipalActivity.class
-                        );
-
-                        // Envio de nombre e ID a la pantalla principal
-                        intent.putExtra("usuario_id", usuario.getId());
-                        intent.putExtra("usuario_nombre", usuario.getNombre());
-
-                        intent.addFlags(
-                                Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK
-                        );
-
-                        startActivity(intent);
                     });
-
-                } catch (SQLiteException e) {
-                    runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed()) {
-                            return;
-                        }
-
-                        btnLogin.setEnabled(true);
-
-                        Toast.makeText(LoginActivity.this, "No se pudo consultar la base de datos", Toast.LENGTH_SHORT).show();
-                    });
-
-                } finally {
-                    repository.cerrar();
-                }
-            });
         });
+
+
+
 
         ViewCompat.setOnApplyWindowInsetsListener(
                 findViewById(R.id.main),

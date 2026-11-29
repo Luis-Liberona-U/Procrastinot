@@ -2,181 +2,227 @@
 
 Procrastinot es una aplicación Android para organizar tareas y registrar su realización mediante fotografías de antes y después y el tiempo empleado.
 
-El proyecto busca ayudar al usuario a organizar sus actividades y llevar un historial de las tareas que ha completado.
+Combina SQLite para la persistencia local con Firebase Authentication, Realtime Database y Storage para la autenticación y el almacenamiento en la nube.
 
 ## Ficha del proyecto
 
 - **Nombre:** Procrastinot.
 - **Asignatura:** Programación Android (IEI-093).
-- **Plataforma:** Android.
+- **Plataforma:** Android 10 (API 29) o superior.
 - **Lenguaje:** Java.
-- **Base de datos:** SQLite.
+- **Persistencia local:** SQLite.
+- **Servicios remotos:** Firebase Authentication, Realtime Database y Storage.
 - **Estado:** En desarrollo.
 
 ## Funcionalidades implementadas
 
-- Registro de cuentas en SQLite e inicio de sesión con verificación de contraseñas mediante Argon2id.
+- Registro e inicio de sesión mediante Firebase Authentication.
+- Sesión persistente y cierre de sesión.
+- Asociación de cada cuenta de Firebase con un perfil local en SQLite.
 - Pantalla principal con el nombre del usuario y su próxima tarea activa.
-- Creación de tareas con:
-    - Nombre.
-    - Descripción opcional.
-    - Hora de inicio.
-    - Duración estimada.
-    - Repetición: una vez, diariamente, lunes a viernes o días personalizados.
-- Listado de tareas asociadas al usuario conectado.
-- Edición de tareas en una pantalla independiente.
-- Eliminación lógica de tareas para conservar sus registros históricos.
-- Captura obligatoria de una fotografía antes de iniciar.
+- Creación y edición de tareas con:
+  - Nombre.
+  - Descripción opcional.
+  - Hora de inicio.
+  - Duración estimada.
+  - Repetición: una vez, diariamente, lunes a viernes o días personalizados.
+- Listado de tareas del usuario conectado.
+- Eliminación lógica para conservar los registros históricos.
+- Sincronización de creación, edición y eliminación de tareas con Realtime Database.
+- Recepción de cambios mediante `ValueEventListener` desde Mis tareas.
+- Reenvío de cambios pendientes de tareas al abrir Mis tareas.
+- Recordatorios locales para tareas únicas y recurrentes.
+- Actualización del recordatorio al editar el horario o la repetición.
+- Captura obligatoria de una fotografía inicial y otra final.
 - Contador del tiempo transcurrido durante la realización.
-- Captura obligatoria de una fotografía después de finalizar.
-- Pantalla de resultados con ambas fotografías y el tiempo empleado.
-- Historial de realizaciones completadas con acceso a sus resultados.
-- Solicitud del permiso de cámara durante el uso de la aplicación.
+- Pantalla de resultados con ambas fotografías locales y el tiempo empleado.
+- Historial local de realizaciones completadas.
+- Subida asíncrona de ambas fotografías a Firebase Storage.
+- Almacenamiento de los datos del resultado y las URL HTTPS en Realtime Database.
 - Protección mediante `FLAG_SECURE` en inicio de sesión y registro.
-- Registro de cuentas en SQLite e inicio de sesión con verificación de contraseñas mediante Argon2id.
-- Recordatorios locales a la hora de inicio para tareas de una sola vez, diarias, de lunes a viernes y
-con días personalizados. Al tocar el aviso, se abre la pantalla para comenzar la tarea.
 
 ## Flujo de uso
 
 1. Crear una cuenta e iniciar sesión.
 2. Crear una tarea indicando su horario y repetición.
-3. Consultar la próxima tarea desde la pantalla principal.
-4. Pulsar Comenzar tarea y tomar la fotografía inicial.
-5. Confirmar la fotografía para registrar el inicio.
+3. Consultar la próxima tarea desde Principal o las tareas desde Mis tareas.
+4. Pulsar Comenzar tarea o acceder desde el recordatorio.
+5. Tomar y confirmar la fotografía inicial para registrar el inicio.
 6. Realizar la actividad y pulsar Finalizar tarea.
 7. Tomar y confirmar la fotografía final.
 8. Consultar el resultado y acceder posteriormente desde Historial.
 
-La duración se calcula entre la confirmación del inicio y la pulsación de Finalizar tarea. El tiempo utilizado para tomar la fotografía final no se incluye.
+La duración se calcula entre la confirmación del inicio y la pulsación de Finalizar tarea. El tiempo utilizado para tomar la fotografía final y subir los archivos no se incluye.
 
 ## Tecnologías utilizadas
 
-- Java.
-- Android SDK.
-- Android Studio.
+- Java y Android SDK.
+- Android Studio y Gradle Kotlin DSL.
 - XML y ConstraintLayout.
 - Material Components.
 - RecyclerView, Adapter y ViewHolder.
-- SQLite y SQLiteOpenHelper.
+- SQLite, SQLiteOpenHelper, ContentValues y Cursor.
+- Firebase Authentication.
+- Firebase Realtime Database.
+- Firebase Storage.
 - FileProvider y Activity Result API.
-- ExecutorService y Handler.
-- Argon2Kt para generar y verificar hashes Argon2id.
+- AlarmManager, PendingIntent y BroadcastReceiver.
+- ExecutorService, Handler y tareas asíncronas de Firebase.
 
 ## Organización del proyecto
 
-- `views`: Activities que gestionan las pantallas y las acciones del usuario.
-- `models`: clases que representan usuarios, tareas y realizaciones.
-- `repositories`: operaciones de consulta y modificación de SQLite.
-- `database`: Contract y Helper de la base de datos.
-- `adapters`: conexión de los datos con las listas RecyclerView.
-- `res/layout`: diseños XML de las pantallas y filas de las listas.
-- `docs`: diagramas y documentación complementaria.
+- `views`: Activities y acciones de las pantallas.
+- `models`: usuarios, tareas y registros de realización.
+- `repositories`: operaciones locales y comunicación con Firebase.
+- `database`: contrato y administrador de SQLite.
+- `adapters`: presentación de datos en RecyclerView.
+- `security`: gestión de la referencia a la sesión local.
+- `notifications`: programación de recordatorios y publicación de avisos.
+- `res/layout`: diseños de pantallas y filas de listas.
+- `docs`: diagramas, capturas y documentación complementaria.
 
-## Persistencia de datos
+## Persistencia local
 
-La aplicación utiliza una base de datos local llamada `procrastinot.db`.
-
-Sus tablas principales son:
+La aplicación utiliza una base de datos llamada `procrastinot.db`.
 
 | Tabla | Propósito |
 |---|---|
-| usuarios | Almacenar las cuentas de usuario. |
-| tareas | Guardar la configuración, propietario y estado de cada tarea. |
-| tarea_dias | Guardar los días de repetición semanal. |
-| registro_tarea | Registrar cada realización, sus tiempos, estado y fotografías. |
+| `usuarios` | Guardar el perfil local y su UID de Firebase Authentication. |
+| `tareas` | Guardar la configuración, propietario, identificador remoto y estado de sincronización. |
+| `tarea_dias` | Guardar los días de repetición semanal. |
+| `registro_tarea` | Guardar realizaciones, tiempos, rutas locales, identificador remoto y URL de fotografías. |
 
-`ProcrastinotContract` define los nombres de tablas y columnas.
+`ProcrastinotContract` centraliza los nombres de tablas y columnas.
 
-`ProcrastinotDbHelper` administra la creación y actualización de la base de datos.
+`ProcrastinotDbHelper` crea y actualiza el esquema. La versión actual es la **6**.
 
-Los repositorios utilizan ContentValues, consultas parametrizadas y Cursor para trabajar con los datos. Las operaciones de base de datos se ejecutan en segundo plano para evitar bloquear la interfaz.
+Las tareas se relacionan con sus propietarios mediante IDs locales. El UID de Firebase identifica la cuenta remota y `firebase_id` permite asociar los registros locales con sus nodos remotos.
 
-Las tareas se eliminan de forma lógica mediante el atributo `eliminada`, conservando los registros necesarios para el historial.
+Las operaciones de SQLite se ejecutan fuera del hilo principal.
 
-## Almacenamiento de fotografías
+La eliminación de tareas es lógica: se establece `eliminada = 1` y `activa = 0`, conservando sus realizaciones históricas.
 
-Las fotografías se guardan como archivos en la carpeta Pictures específica de la aplicación.
+## Autenticación y sesión
 
-SQLite almacena las rutas de esos archivos en las columnas `foto_antes` y `foto_despues`. Cada realización dispone de sus propias fotografías.
+Firebase Authentication gestiona el registro y la verificación de correo y contraseña. El flujo actual no utiliza Argon2 para autenticar cuentas.
 
-FileProvider permite compartir temporalmente el archivo de destino con la aplicación de cámara.
+Después de autenticarse, la aplicación crea o recupera el perfil local asociado al UID de Firebase.
 
-La aplicación no implementa sincronización ni respaldo propio en la nube. Las fotografías y la base de datos se almacenan localmente; la restauración mediante copias del sistema depende de la configuración de respaldo de Android y de la aplicación.
+Firebase mantiene su sesión de autenticación. `SesionManager` guarda el ID local del usuario en `SharedPreferences`, sin almacenar la contraseña.
 
-## Permisos
+Al abrir la aplicación, Bienvenida consulta la sesión de Firebase y prepara el perfil local antes de abrir Principal.
 
-La aplicación declara y solicita el permiso CAMERA antes de capturar fotografías.
+Cerrar sesión finaliza la sesión de Firebase y elimina la referencia local guardada. Los datos locales permanecen en SQLite.
 
-Si el usuario rechaza el permiso, se informa que debe habilitarlo para continuar con la captura.
+Las cuentas antiguas que solo existían en SQLite no se migran automáticamente a Firebase Authentication.
 
-El almacenamiento de fotografías en la carpeta específica de la aplicación no requiere permisos generales de almacenamiento en las versiones de Android utilizadas por el proyecto.
+## Sincronización de tareas
 
-En Android 13 o superior, la app solicita permiso para mostrar notificaciones desde la pantalla de creación de tareas. Si tiene acceso a alarmas exactas, programa el aviso como una alarma de reloj; en caso contrario, usa un aviso aproximado que puede llegar más tarde.
+Las tareas se almacenan bajo la cuenta propietaria:
+
+```text
+usuarios/{uid}/tareas/{firebaseId}
+```
+
+Los identificadores remotos se generan mediante `push().getKey()` y se guardan en SQLite para reutilizarlos en actualizaciones.
+
+La marca `sync_pendiente` identifica los cambios locales que todavía necesitan confirmación. Una confirmación de envío no elimina esa marca si los datos locales cambiaron durante la operación.
+
+Mis tareas utiliza `ValueEventListener` para recibir cambios y actualizar SQLite y la lista. La escucha se retira al salir de la pantalla.
+
+Las tareas recibidas actualizan la fila local existente sin reemplazar su ID ni borrar el historial. Las tareas con cambios locales pendientes no se sobrescriben.
+
+Al abrir Mis tareas se solicita el reenvío de cambios pendientes, incluyendo eliminaciones lógicas. La sincronización no se ejecuta mediante un servicio permanente en segundo plano.
+
+## Fotografías y resultados
+
+Las fotografías se guardan inicialmente como archivos JPG en la carpeta Pictures específica de la aplicación.
+
+SQLite conserva sus rutas en `foto_antes` y `foto_despues`. FileProvider comparte temporalmente la URI de destino con la aplicación de cámara.
+
+Después de confirmar el guardado remoto, se almacenan las URL en SQLite y se marca el resultado como sincronizado.
+
+Las rutas locales se conservan. Las pantallas de resultados e historial muestran las fotografías locales; la descarga de fotografías y la recuperación del historial desde otro dispositivo no están implementadas.
+
+Si falla la subida, el resultado permanece localmente pendiente. Todavía no existe un reintento automático propio para las fotografías o resultados.
+
+## Recordatorios y permisos
+
+- **CAMERA:** se solicita antes de capturar fotografías.
+- **POST_NOTIFICATIONS:** se solicita en Android 13 o superior desde Crear tarea.
+- **SCHEDULE_EXACT_ALARM:** permite programar alarmas exactas cuando el usuario concede el acceso especial.
+- **INTERNET:** permite utilizar los servicios de Firebase.
+
+Con acceso a alarmas exactas, los recordatorios utilizan `setAlarmClock()`. En caso contrario, se utiliza una alarma aproximada que puede llegar con retraso.
+
+Al tocar el aviso se abre la pantalla para comenzar la tarea. El receptor comprueba la sesión y la configuración de la tarea antes de publicar la notificación.
+
+La edición local reemplaza el recordatorio con el horario y la repetición actualizados.
+
+El almacenamiento en la carpeta específica de la aplicación no requiere permisos generales de almacenamiento.
+
 ## Seguridad
 
-Los repositorios utilizan consultas parametrizadas y `ContentValues` para trabajar con SQLite sin incorporar directamente los valores ingresados por el usuario en las sentencias SQL.
+- Consultas SQLite parametrizadas y uso de `ContentValues`.
+- Componentes privados con `android:exported="false"`.
+- FileProvider con URI `content://` y permisos temporales.
+- `FLAG_SECURE` en inicio de sesión y registro.
+- Autenticación gestionada mediante Firebase Authentication.
+- Reglas de Realtime Database que restringen el acceso por UID.
+- Reglas de Storage que restringen el acceso por UID y validan el nombre, tamaño y tipo declarado de los archivos.
 
-La captura de fotografías utiliza `FileProvider` para compartir temporalmente una URI del archivo de destino con la cámara.
+Las URL de descarga de Storage contienen un token de acceso y no deben publicarse ni compartirse.
 
-Las pantallas de inicio de sesión y registro utilizan `FLAG_SECURE` para proteger su contenido frente a capturas de pantalla.
+## Capturas de pantalla
 
-Las contraseñas de las cuentas nuevas se guardan en SQLite como hashes
-Argon2id, con una sal aleatoria por cuenta. Al iniciar sesión, la aplicación
-busca la cuenta por correo y verifica la contraseña ingresada con el hash
-almacenado. Las cuentas creadas con el formato anterior no se migran;
-para probar esta versión, registra una cuenta nueva.
-
-## Sesión persistente
-
-Después de un inicio de sesión correcto, `SesionManager` guarda únicamente
-el ID del usuario en `SharedPreferences`. La contraseña y su hash no se
-guardan en las preferencias.
-
-Al abrir la aplicación, `BienvenidaActivity` comprueba en SQLite que la
-cuenta guardada siga existiendo. Si existe, abre la pantalla Principal
-sin pedir la contraseña otra vez. Si no hay una sesión válida, el botón
-«Comenzar» permite acceder al inicio de sesión.
-
-Al pulsar «Cerrar sesión», la aplicación elimina el ID guardado y vuelve
-al inicio de sesión. Las tareas y el historial permanecen en SQLite.
+Las capturas de las pantallas principales deben incorporarse en `docs` y enlazarse desde esta sección.
 
 ## Diagramas
 
-Los diagramas se encuentran en la carpeta `docs`. 
+Los diagramas se encuentran en la carpeta [docs](docs/):
+
+- Diagrama de navegación o UI Flow.
+- Modelo entidad-relación de SQLite.
+
 ## Documentación del código
 
-El código incluye comentarios JavaDoc que describen las responsabilidades de las clases y los métodos principales.
+El código incluye comentarios JavaDoc para las responsabilidades de las clases y los métodos principales.
 
-Se documentan los parámetros mediante `@param`, los valores de retorno mediante `@return` y las excepciones que pueden propagarse mediante `@throws`, cuando corresponde.
-
-
-## Pruebas básicas
-
-- Registrar una cuenta e iniciar sesión.
-- Comprobar los mensajes para correo no registrado y contraseña incorrecta.
-- Crear una tarea y verificar que aparezca en Mis tareas.
-- Editar sus datos y comprobar que se conserven al volver a entrar.
-- Eliminar una tarea con realizaciones y comprobar que su historial se conserve.
-- Probar la aceptación y el rechazo del permiso de cámara.
-- Comprobar que no se permita iniciar una tarea sin una fotografía inicial.
-- Completar una tarea con las fotografías inicial y final.
-- Consultar ambas fotografías y el tiempo empleado desde el historial.
-- Intentar tomar capturas en inicio de sesión y registro para comprobar `FLAG_SECURE`.
-
-## Estado del proyecto
-
-Proyecto en desarrollo. Entre las funcionalidades pendientes de completar o verificar se encuentran:
-
-- Aviso anticipado 10 minutos antes del inicio de la tarea.
-- Persistencia del cambio de activación o desactivación de tareas.
-- Recuperación de realizaciones pendientes desde Principal.
-- Exclusión de realizaciones ya completadas al seleccionar la próxima tarea.
+Se documentan los parámetros con `@param`, los valores devueltos con `@return` y las excepciones que pueden propagarse con `@throws`, cuando corresponde.
 
 ## Cómo ejecutar el proyecto
 
-1. Clona o descarga el repositorio.
-2. Ábrelo en Android Studio y sincroniza Gradle.
-3. Conecta un teléfono Android con depuración USB o inicia un emulador.
-   La aplicación requiere Android 10 (API 29) o superior.
-4. Ejecuta la app y registra una cuenta nueva.
+1. Clonar o descargar el repositorio.
+2. Abrirlo en Android Studio.
+3. Configurar un proyecto Firebase y registrar la aplicación Android con el identificador `com.example.procrastinot`.
+4. Colocar el archivo `google-services.json` del proyecto en el módulo `app`.
+5. Habilitar el proveedor Correo electrónico/Contraseña en Firebase Authentication.
+6. Crear Realtime Database y publicar las reglas de acceso por usuario.
+7. Habilitar Firebase Storage, crear el bucket y publicar sus reglas de seguridad. El servicio requiere un proyecto con facturación Blaze habilitada.
+8. Sincronizar Gradle.
+9. Conectar un teléfono o iniciar un emulador con Android 10 (API 29) o superior.
+10. Ejecutar la aplicación y registrar una cuenta.
+
+Si se utiliza el proyecto Firebase ya configurado, comprobar que los servicios y las reglas estén disponibles.
+
+SQLite se crea automáticamente durante la primera apertura. Para probar las fotografías se recomienda un teléfono físico con cámara.
+
+## Pruebas básicas
+
+- Registrar una cuenta, iniciar sesión y rechazar credenciales inválidas.
+- Cerrar y abrir la aplicación para comprobar la sesión persistente.
+- Cerrar sesión e ingresar con otra cuenta para verificar la separación de datos.
+- Crear, editar y eliminar lógicamente tareas.
+- Comprobar los cambios de tareas en Realtime Database.
+- Modificar una tarea desde Firebase y comprobar la actualización en Mis tareas.
+- Editar una tarea sin internet y verificar su envío al recuperar conexión y abrir Mis tareas.
+- Comprobar la recepción de tareas en otro dispositivo con la misma cuenta.
+- Verificar los recordatorios de tareas únicas y recurrentes.
+- Cambiar el horario de una tarea y comprobar que el aviso llegue a la nueva hora.
+- Probar la aceptación y el rechazo de permisos.
+- Completar una realización con ambas fotografías.
+- Verificar las fotos en Storage y las URL del resultado en Realtime Database y SQLite.
+- Comprobar que el tiempo empleado no incluya la fotografía final ni la subida.
+- Eliminar una tarea con realizaciones y comprobar que su historial local se conserve.
+- Comprobar `FLAG_SECURE` en inicio de sesión y registro.
+

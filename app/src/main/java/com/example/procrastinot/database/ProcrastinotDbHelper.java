@@ -24,7 +24,7 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
     public static final String DATABASE_NAME = "procrastinot.db";
 
     /** Versión de la base de datos */
-    public static final int DATABASE_VERSION = 2;
+    public static final int DATABASE_VERSION = 6;
 
     /**
      * Crea la tabla de usuarios.
@@ -37,7 +37,8 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
                     Usuarios._ID + " INTEGER PRIMARY KEY AUTOINCREMENT, " +
                     Usuarios.COLUMN_NOMBRE + " TEXT NOT NULL, " +
                     Usuarios.COLUMN_CORREO + " TEXT NOT NULL UNIQUE, " +
-                    Usuarios.COLUMN_PASSWORD_HASH + " TEXT NOT NULL" +
+                    Usuarios.COLUMN_PASSWORD_HASH + " TEXT NOT NULL, " +
+                    Usuarios.COLUMN_FIREBASE_UID + " TEXT" +
                     ")";
 
     /**
@@ -53,6 +54,10 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
             "CREATE TABLE " + Tareas.TABLE_NAME + " (" +
 
                     Tareas._ID + " INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                    Tareas.COLUMN_FIREBASE_ID + " TEXT, " +
+                    Tareas.COLUMN_SYNC_PENDIENTE
+                    + " INTEGER NOT NULL DEFAULT 1 CHECK("
+                    + Tareas.COLUMN_SYNC_PENDIENTE + " IN (0, 1)), " +
                     Tareas.COLUMN_USUARIO_ID + " INTEGER NOT NULL, " +
                     Tareas.COLUMN_NOMBRE + " TEXT NOT NULL, " +
                     Tareas.COLUMN_DESCRIPCION + " TEXT, " +
@@ -154,6 +159,14 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
                     RegistroTarea.COLUMN_FOTO_ANTES + " TEXT, " +
                     RegistroTarea.COLUMN_FOTO_DESPUES + " TEXT, " +
 
+                    RegistroTarea.COLUMN_FIREBASE_ID + " TEXT, " +
+                    RegistroTarea.COLUMN_FOTO_ANTES_URL + " TEXT, " +
+                    RegistroTarea.COLUMN_FOTO_DESPUES_URL + " TEXT, " +
+
+                    RegistroTarea.COLUMN_SYNC_PENDIENTE +
+                    " INTEGER NOT NULL DEFAULT 1 CHECK(" +
+                    RegistroTarea.COLUMN_SYNC_PENDIENTE + " IN (0, 1)), " +
+
                     "UNIQUE(" +
                     RegistroTarea.COLUMN_TAREA_ID + ", " +
                     RegistroTarea.COLUMN_INICIO_PROGRAMADO + "), " +
@@ -210,20 +223,36 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
         db.execSQL(SQL_CREATE_TAREAS);
         db.execSQL(SQL_CREATE_TAREA_DIAS);
         db.execSQL(SQL_CREATE_REGISTRO_TAREA);
+
+        // Evita repetir el UID de una cuenta de Firebase.
+        db.execSQL(
+                "CREATE UNIQUE INDEX idx_usuarios_firebase_uid ON "
+                        + Usuarios.TABLE_NAME
+                        + " (" + Usuarios.COLUMN_FIREBASE_UID + ")"
+        );
+
+        // Evita duplicar una tarea remota para el mismo usuario Firebase.
+        db.execSQL(
+                "CREATE UNIQUE INDEX idx_tareas_usuario_firebase ON "
+                        + Tareas.TABLE_NAME
+                        + " (" + Tareas.COLUMN_USUARIO_ID
+                        + ", " + Tareas.COLUMN_FIREBASE_ID + ")"
+        );
     }
 
     /**
      * Actualiza el esquema de una base de datos existente.
      *
-     * Actualmente, se encuentra en la version 2 debido agregar la columna "eliminada"
-     * a la tabla de tareas sin borrar los datos guardados.
-     * Las tareas existentes reciben el valor 0: no eliminadas.
+     * La versión 2 incorpora la columna "eliminada" a la tabla de tareas.
+     * La versión 3 incorpora el UID de Firebase Authentication.
+     * La versión 4 incorpora el identificador remoto de cada tarea.
+     * La version 5 incorpora la sincronizacion de Firebase con SQLlite para recuperar y sincronizar datos.
+     * La versión 6 incorpora el identificador remoto, las URL de las fotografías y la marca de sincronización de las realizaciones.
      *
      * @param db Conexión a la base de datos que se actualizará.
      * @param oldVersion Versión anterior del esquema.
      * @param newVersion Nueva versión solicitada por el Helper.
-     * @throws android.database.sqlite.SQLiteException
-     *         Si falla la modificación de la tabla.
+     * @throws android.database.sqlite.SQLiteException Si falla una modificación del esquema.
      */
     @Override
     public void onUpgrade(
@@ -236,8 +265,74 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
                     "ALTER TABLE " + Tareas.TABLE_NAME
                             + " ADD COLUMN " + Tareas.COLUMN_ELIMINADA
                             + " INTEGER NOT NULL DEFAULT 0"
-                            + " CHECK ("
-                            + Tareas.COLUMN_ELIMINADA
+                            + " CHECK (" + Tareas.COLUMN_ELIMINADA
+                            + " IN (0, 1))"
+            );
+        }
+
+        if (oldVersion < 3) {
+            db.execSQL(
+                    "ALTER TABLE " + Usuarios.TABLE_NAME
+                            + " ADD COLUMN " + Usuarios.COLUMN_FIREBASE_UID
+                            + " TEXT"
+            );
+
+            db.execSQL(
+                    "CREATE UNIQUE INDEX idx_usuarios_firebase_uid ON "
+                            + Usuarios.TABLE_NAME
+                            + " (" + Usuarios.COLUMN_FIREBASE_UID + ")"
+            );
+        }
+
+        if (oldVersion < 4) {
+            db.execSQL(
+                    "ALTER TABLE " + Tareas.TABLE_NAME
+                            + " ADD COLUMN " + Tareas.COLUMN_FIREBASE_ID
+                            + " TEXT"
+            );
+
+            db.execSQL(
+                    "CREATE UNIQUE INDEX idx_tareas_usuario_firebase ON "
+                            + Tareas.TABLE_NAME
+                            + " (" + Tareas.COLUMN_USUARIO_ID
+                            + ", " + Tareas.COLUMN_FIREBASE_ID + ")"
+            );
+        }
+
+        if (oldVersion < 5) {
+            db.execSQL(
+                    "ALTER TABLE " + Tareas.TABLE_NAME
+                            + " ADD COLUMN " + Tareas.COLUMN_SYNC_PENDIENTE
+                            + " INTEGER NOT NULL DEFAULT 1"
+                            + " CHECK (" + Tareas.COLUMN_SYNC_PENDIENTE
+                            + " IN (0, 1))"
+            );
+        }
+
+        if (oldVersion < 6) {
+            db.execSQL(
+                    "ALTER TABLE " + RegistroTarea.TABLE_NAME
+                            + " ADD COLUMN " + RegistroTarea.COLUMN_FIREBASE_ID
+                            + " TEXT"
+            );
+
+            db.execSQL(
+                    "ALTER TABLE " + RegistroTarea.TABLE_NAME
+                            + " ADD COLUMN " + RegistroTarea.COLUMN_FOTO_ANTES_URL
+                            + " TEXT"
+            );
+
+            db.execSQL(
+                    "ALTER TABLE " + RegistroTarea.TABLE_NAME
+                            + " ADD COLUMN " + RegistroTarea.COLUMN_FOTO_DESPUES_URL
+                            + " TEXT"
+            );
+
+            db.execSQL(
+                    "ALTER TABLE " + RegistroTarea.TABLE_NAME
+                            + " ADD COLUMN " + RegistroTarea.COLUMN_SYNC_PENDIENTE
+                            + " INTEGER NOT NULL DEFAULT 1"
+                            + " CHECK (" + RegistroTarea.COLUMN_SYNC_PENDIENTE
                             + " IN (0, 1))"
             );
         }
