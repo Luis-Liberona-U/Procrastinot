@@ -533,10 +533,9 @@ public class EditarTareaActivity extends AppCompatActivity {
                 }
 
                 // Reutiliza el ID para actualizar el mismo nodo de Firebase.
-                firebase.guardarTarea(tarea)
-                        .addOnFailureListener(error -> {
+                firebase.guardarYConfirmar(getApplicationContext(), tarea).addOnFailureListener(error -> {
 
-                            Toast.makeText(getApplicationContext(), "No se pudieron enviar los cambios a Firebase. Se conservaron en este dispositivo.", Toast.LENGTH_LONG).show();});
+                            Toast.makeText(getApplicationContext(), "No se pudo completar la sincronización. Los cambios se conservaron en este dispositivo.", Toast.LENGTH_LONG).show();});
 
                 mostrarResultado("Cambios guardados localmente y envío a Firebase solicitado", true);
 

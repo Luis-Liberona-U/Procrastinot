@@ -430,10 +430,9 @@ public class CrearTareaActivity extends AppCompatActivity {
                 }
 
                 // El envío es asíncrono: no bloquea el formulario sin conexión.
-                firebase.guardarTarea(tarea)
-                        .addOnFailureListener(error -> {
+                firebase.guardarYConfirmar(getApplicationContext(), tarea).addOnFailureListener(error -> {
 
-                            Toast.makeText(getApplicationContext(), "No se pudo guardar en Firebase. La tarea permanece en este dispositivo.", Toast.LENGTH_LONG).show();
+                            Toast.makeText(getApplicationContext(), "No se pudo completar la sincronización. Los cambios se conservaron en este dispositivo.", Toast.LENGTH_LONG).show();
                         });
 
                 mostrarResultadoGuardado(

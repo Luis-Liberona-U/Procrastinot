@@ -22,11 +22,16 @@ import com.example.procrastinot.security.SesionManager;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.database.ValueEventListener;
 
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseError;
+import com.google.firebase.database.DatabaseException;
+import com.google.firebase.database.ValueEventListener;
 /**
  * Muestra las tareas no eliminadas del usuario en la pantalla Mis tareas.
  *
@@ -40,6 +45,12 @@ public class TareasUsuarioActivity extends AppCompatActivity {
     /** Ejecuta las consultas y actualizaciones de SQLite fuera del hilo principal. */
     private final ExecutorService executor =
             Executors.newSingleThreadExecutor();
+
+    private TareaFirebaseRepository firebaseTareas;
+    private ValueEventListener listenerTareas;
+
+    /** Identifica la escucha vigente para descartar trabajos anteriores. */
+    private volatile int versionEscucha = 0;
 
 
     /**
@@ -135,6 +146,7 @@ public class TareasUsuarioActivity extends AppCompatActivity {
 
         if (usuarioId != -1 && adapter != null) {
             cargarTareas();
+            reenviarPendientes();
         }
     }
 
@@ -247,10 +259,9 @@ public class TareasUsuarioActivity extends AppCompatActivity {
                 tarea.setEliminada(true);
                 tarea.setActiva(false);
 
-                firebase.guardarTarea(tarea)
-                        .addOnFailureListener(error -> {
+                firebase.guardarYConfirmar(getApplicationContext(), tarea).addOnFailureListener(error -> {
 
-                            Toast.makeText(getApplicationContext(), "No se pudo enviar la eliminación a Firebase. Se conservó en este dispositivo.", Toast.LENGTH_LONG).show();
+                            Toast.makeText(getApplicationContext(), "No se pudo completar la sincronización. Los cambios se conservaron en este dispositivo.", Toast.LENGTH_LONG).show();
                         });
 
                 mostrarResultadoEliminacion("Tarea eliminada localmente y envío a Firebase solicitado");
@@ -286,6 +297,181 @@ public class TareasUsuarioActivity extends AppCompatActivity {
             cargarTareas();
         });
     }
+
+    /**
+     * Solicita el reenvío de los cambios pendientes de la sesión activa.
+     *
+     * Si falla, conserva los datos locales para un próximo intento.
+     */
+    private void reenviarPendientes() {
+        FirebaseUser cuenta = FirebaseAuth.getInstance().getCurrentUser();
+
+        if (cuenta == null || new SesionManager(this).obtenerUsuarioId() != usuarioId) {
+            return;
+        }
+
+        try {
+            TareaFirebaseRepository firebase = new TareaFirebaseRepository(cuenta.getUid());
+
+            firebase.reenviarPendientes(getApplicationContext(), usuarioId)
+                    .addOnSuccessListener(resultado -> {
+                        if (!isFinishing() && !isDestroyed() && listenerTareas != null) {
+
+                            iniciarEscucha();
+                        }
+                    })
+                    .addOnFailureListener(error -> {
+
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+
+                        Toast.makeText(this, "Quedan cambios pendientes de sincronizar", Toast.LENGTH_SHORT).show();
+                    });
+
+        } catch (IllegalStateException e) {
+            Toast.makeText(this, "Inicia sesión nuevamente para sincronizar", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Activa la recepción de tareas cuando la pantalla está visible. */
+    @Override
+    protected void onStart() {
+        super.onStart();
+        iniciarEscucha();
+    }
+
+    /**
+     * Inicia una escucha para la cuenta activa.
+     *
+     * Guarda los datos recibidos en SQLite fuera del hilo principal.
+     * Las tareas con cambios pendientes conservan su configuración local.
+     */
+    private void iniciarEscucha() {
+        detenerEscucha();
+
+        FirebaseUser cuenta = FirebaseAuth.getInstance().getCurrentUser();
+
+        if (usuarioId <= 0 || adapter == null || cuenta == null || new SesionManager(this).obtenerUsuarioId() != usuarioId) {
+            return;
+        }
+
+        final String uid = cuenta.getUid();
+        final int version = versionEscucha;
+
+        try {
+            final TareaFirebaseRepository remoto = new TareaFirebaseRepository(uid);
+
+            firebaseTareas = remoto;
+
+            listenerTareas = new ValueEventListener() {
+                @Override
+                public void onDataChange(DataSnapshot snapshot) {
+                    if (version != versionEscucha || isFinishing() || isDestroyed()) {
+                        return;
+                    }
+
+                    executor.execute(() -> {
+                        if (!escuchaVigente(version, uid)) {
+                            return;
+                        }
+
+                        TareaRepository repository = new TareaRepository(getApplicationContext());
+
+                        try {
+                            for (DataSnapshot nodo : snapshot.getChildren()) {
+                                if (!escuchaVigente(version, uid)) {
+                                    return;
+                                }
+
+                                Tarea tarea = remoto.convertirTarea(nodo);
+
+                                repository.guardarDesdeFirebase(usuarioId, tarea);
+                            }
+
+                            List<Tarea> tareas = repository.listarPorUsuario(usuarioId);
+
+                            runOnUiThread(() -> {
+                                if (escuchaVigente(version, uid) && !isFinishing() && !isDestroyed()) {
+                                    adapter.actualizarLista(tareas);
+                                }
+                            });
+
+                        } catch (SQLiteException | DatabaseException | IllegalArgumentException e) {
+
+                            mostrarErrorRecepcion(version);
+
+                        } finally {
+                            repository.cerrar();
+                        }
+                    });
+                }
+
+                @Override
+                public void onCancelled(DatabaseError error) {
+
+                    mostrarErrorRecepcion(version);
+                }
+            };
+
+            remoto.escucharCambios(listenerTareas);
+
+        } catch (IllegalStateException e) {
+            mostrarErrorRecepcion(version);
+        }
+    }
+
+    /**
+     * Comprueba que el trabajo pertenece a la escucha y cuenta actuales.
+     *
+     * @param version Versión capturada al iniciar la escucha.
+     * @param uid UID de la cuenta que se está consultando.
+     * @return true si la escucha y la sesión siguen vigentes.
+     */
+    private boolean escuchaVigente(int version, String uid) {
+        FirebaseUser cuenta = FirebaseAuth.getInstance().getCurrentUser();
+
+        return version == versionEscucha
+                && cuenta != null
+                && uid.equals(cuenta.getUid())
+                && new SesionManager(getApplicationContext()).obtenerUsuarioId() == usuarioId;
+    }
+
+    /**
+     * Comunica un fallo de recepción sin borrar las tareas locales.
+     *
+     * @param version Versión de la escucha que produjo el error.
+     */
+    private void mostrarErrorRecepcion(int version) {
+        runOnUiThread(() -> {
+            if (version != versionEscucha || isFinishing() || isDestroyed()) {
+                return;
+            }
+
+            Toast.makeText(this, "No se pudieron actualizar las tareas desde Firebase", Toast.LENGTH_LONG).show();
+        });
+    }
+
+    /** Retira la escucha e invalida los trabajos de recepción anteriores. */
+    private void detenerEscucha() {
+        versionEscucha++;
+
+        if (firebaseTareas != null && listenerTareas != null) {
+
+            firebaseTareas.detenerEscucha(listenerTareas);
+        }
+
+        listenerTareas = null;
+        firebaseTareas = null;
+    }
+
+    /** Deja de recibir cambios al salir de la pantalla. */
+    @Override
+    protected void onStop() {
+        detenerEscucha();
+        super.onStop();
+    }
+
 
     /**
      * Deja de aceptar nuevas operaciones al destruirse la pantalla.

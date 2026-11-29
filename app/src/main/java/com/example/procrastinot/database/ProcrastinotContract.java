@@ -51,6 +51,8 @@ public final class ProcrastinotContract {
         /** Identificador de la tarea en Firebase Realtime Database. */
         public static final String COLUMN_FIREBASE_ID = "firebase_id";
 
+        /** 1 Sí hay cambios locales pendientes de confirmar en Firebase 0 si no. */
+        public static final String COLUMN_SYNC_PENDIENTE = "sync_pendiente";
 
 
         /** Identificador del usuario propietario de la tarea. */

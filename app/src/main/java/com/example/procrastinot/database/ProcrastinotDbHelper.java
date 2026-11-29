@@ -24,7 +24,7 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
     public static final String DATABASE_NAME = "procrastinot.db";
 
     /** Versión de la base de datos */
-    public static final int DATABASE_VERSION = 4;
+    public static final int DATABASE_VERSION = 5;
 
     /**
      * Crea la tabla de usuarios.
@@ -55,6 +55,9 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
 
                     Tareas._ID + " INTEGER PRIMARY KEY AUTOINCREMENT, " +
                     Tareas.COLUMN_FIREBASE_ID + " TEXT, " +
+                    Tareas.COLUMN_SYNC_PENDIENTE
+                    + " INTEGER NOT NULL DEFAULT 1 CHECK("
+                    + Tareas.COLUMN_SYNC_PENDIENTE + " IN (0, 1)), " +
                     Tareas.COLUMN_USUARIO_ID + " INTEGER NOT NULL, " +
                     Tareas.COLUMN_NOMBRE + " TEXT NOT NULL, " +
                     Tareas.COLUMN_DESCRIPCION + " TEXT, " +
@@ -284,6 +287,16 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
                             + Tareas.TABLE_NAME
                             + " (" + Tareas.COLUMN_USUARIO_ID
                             + ", " + Tareas.COLUMN_FIREBASE_ID + ")"
+            );
+        }
+
+        if (oldVersion < 5) {
+            db.execSQL(
+                    "ALTER TABLE " + Tareas.TABLE_NAME
+                            + " ADD COLUMN " + Tareas.COLUMN_SYNC_PENDIENTE
+                            + " INTEGER NOT NULL DEFAULT 1"
+                            + " CHECK (" + Tareas.COLUMN_SYNC_PENDIENTE
+                            + " IN (0, 1))"
             );
         }
     }
