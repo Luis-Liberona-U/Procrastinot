@@ -59,6 +59,15 @@ public class RegistroTarea {
     /** Ruta del archivo de la fotografía final. */
     private String fotoDespues;
 
+    /** Identificador de la realización en Firebase. */
+    private String firebaseId;
+
+    /** URL de la fotografía inicial en Firebase Storage. */
+    private String fotoAntesUrl;
+
+    /** URL de la fotografía final en Firebase Storage. */
+    private String fotoDespuesUrl;
+
 
     /**
      * Nombre de la tarea utilizado para mostrar el historial.
@@ -183,4 +192,46 @@ public class RegistroTarea {
 
 
     public void setNombreTarea(String nombreTarea) {this.nombreTarea = nombreTarea;}
+
+    /**
+     * @return Identificador remoto, o null si todavía no está asociado.
+     */
+    public String getFirebaseId() {
+        return firebaseId;
+    }
+
+    /**
+     * @param firebaseId Identificador de la realización en Firebase.
+     */
+    public void setFirebaseId(String firebaseId) {
+        this.firebaseId = firebaseId;
+    }
+
+    /**
+     * @return URL de la fotografía inicial, o null si no está disponible.
+     */
+    public String getFotoAntesUrl() {
+        return fotoAntesUrl;
+    }
+
+    /**
+     * @param fotoAntesUrl URL obtenida al subir la fotografía inicial.
+     */
+    public void setFotoAntesUrl(String fotoAntesUrl) {
+        this.fotoAntesUrl = fotoAntesUrl;
+    }
+
+    /**
+     * @return URL de la fotografía final, o null si no está disponible.
+     */
+    public String getFotoDespuesUrl() {
+        return fotoDespuesUrl;
+    }
+
+    /**
+     * @param fotoDespuesUrl URL obtenida al subir la fotografía final.
+     */
+    public void setFotoDespuesUrl(String fotoDespuesUrl) {
+        this.fotoDespuesUrl = fotoDespuesUrl;
+    }
 }

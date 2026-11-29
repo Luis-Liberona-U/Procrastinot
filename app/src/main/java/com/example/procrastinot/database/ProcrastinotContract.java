@@ -138,6 +138,19 @@ public final class ProcrastinotContract {
         /** Ruta del archivo de la fotografía final. */
         public static final String COLUMN_FOTO_DESPUES = "foto_despues";
 
+        /** Identificador de la realización en Firebase. */
+        public static final String COLUMN_FIREBASE_ID = "firebase_id";
+
+        /** URL de la fotografía inicial en Firebase Storage. */
+        public static final String COLUMN_FOTO_ANTES_URL = "foto_antes_url";
+
+        /** URL de la fotografía final en Firebase Storage. */
+        public static final String COLUMN_FOTO_DESPUES_URL = "foto_despues_url";
+
+        /** 1 si hay cambios pendientes de sincronizar; 0 si no. */
+        public static final String COLUMN_SYNC_PENDIENTE = "sync_pendiente";
+
+
         private RegistroTarea() {
         }
     }

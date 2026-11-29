@@ -29,7 +29,13 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.example.procrastinot.R;
 import com.example.procrastinot.models.RegistroTarea;
+import com.example.procrastinot.models.Tarea;
+import com.example.procrastinot.repositories.RegistroFirebaseRepository;
 import com.example.procrastinot.repositories.RegistroTareaRepository;
+import com.example.procrastinot.repositories.TareaRepository;
+import com.example.procrastinot.security.SesionManager;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 
 import java.io.File;
 import java.io.IOException;
@@ -406,6 +412,8 @@ public class FinalizarTareaActivity extends AppCompatActivity {
                     throw new IllegalStateException("No se pudo completar el registro");
                 }
 
+                sincronizarResultado();
+
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) {
                         return;
@@ -425,6 +433,8 @@ public class FinalizarTareaActivity extends AppCompatActivity {
                     startActivity(intent);
                     finish();
                 });
+
+
 
             } catch (SQLiteException | IllegalStateException e) {
                 runOnUiThread(() -> {
@@ -473,6 +483,79 @@ public class FinalizarTareaActivity extends AppCompatActivity {
             permisoCamaraLauncher.launch(Manifest.permission.CAMERA);
         }
     }
+
+    /**
+     * Prepara y solicita la subida del resultado ya guardado localmente.
+     *
+     * Se llama desde el hilo de guardado. Los fallos conservan el resultado
+     * local y su marca pendiente.
+     */
+    private void sincronizarResultado() {
+        RegistroTareaRepository registros =
+                new RegistroTareaRepository(getApplicationContext());
+
+        TareaRepository tareas =
+                new TareaRepository(getApplicationContext());
+
+        try {
+            FirebaseUser cuenta = FirebaseAuth.getInstance().getCurrentUser();
+
+            if (cuenta == null || new SesionManager(getApplicationContext()).obtenerUsuarioId() != usuarioId) {
+                throw new IllegalStateException("No hay una sesión válida");
+            }
+
+            RegistroTarea registro =
+                    registros.obtenerRegistro(registroId, usuarioId);
+
+            if (registro == null) {
+                throw new IllegalStateException("No se encontró el resultado");
+            }
+
+            Tarea tarea = tareas.obtenerPorId(registro.getTareaId(), usuarioId);
+
+            if (tarea == null || tarea.getFirebaseId() == null) {
+                throw new IllegalStateException("La tarea todavía no está asociada a Firebase");
+            }
+
+            RegistroFirebaseRepository firebase = new RegistroFirebaseRepository(cuenta.getUid());
+
+            if (registro.getFirebaseId() == null) {
+                String id = firebase.generarId();
+
+                if (!registros.asignarFirebaseId(registroId, usuarioId, id)) {
+
+                    throw new IllegalStateException("No se pudo asociar el resultado");
+                }
+
+                registro.setFirebaseId(id);
+            }
+
+            firebase.subirYConfirmar(
+                    getApplicationContext(),
+                    usuarioId,
+                    registro,
+                    tarea.getFirebaseId(),
+                    tarea.getNombre()
+            ).addOnFailureListener(error -> avisarSincronizacionPendiente());
+
+        } catch (SQLiteException | IllegalArgumentException | IllegalStateException e) {
+            avisarSincronizacionPendiente();
+
+        } finally {
+            registros.cerrar();
+            tareas.cerrar();
+        }
+    }
+
+    /** Informa del fallo sin descartar el resultado local. */
+    private void avisarSincronizacionPendiente() {
+        runOnUiThread(() -> Toast.makeText(
+                getApplicationContext(),
+                "Resultado guardado localmente. La sincronización quedó pendiente.",
+                Toast.LENGTH_LONG
+        ).show());
+    }
+
 
     /**
      * Guarda las rutas de la foto aceptada y del archivo pendiente

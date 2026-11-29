@@ -24,7 +24,7 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
     public static final String DATABASE_NAME = "procrastinot.db";
 
     /** Versión de la base de datos */
-    public static final int DATABASE_VERSION = 5;
+    public static final int DATABASE_VERSION = 6;
 
     /**
      * Crea la tabla de usuarios.
@@ -159,6 +159,14 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
                     RegistroTarea.COLUMN_FOTO_ANTES + " TEXT, " +
                     RegistroTarea.COLUMN_FOTO_DESPUES + " TEXT, " +
 
+                    RegistroTarea.COLUMN_FIREBASE_ID + " TEXT, " +
+                    RegistroTarea.COLUMN_FOTO_ANTES_URL + " TEXT, " +
+                    RegistroTarea.COLUMN_FOTO_DESPUES_URL + " TEXT, " +
+
+                    RegistroTarea.COLUMN_SYNC_PENDIENTE +
+                    " INTEGER NOT NULL DEFAULT 1 CHECK(" +
+                    RegistroTarea.COLUMN_SYNC_PENDIENTE + " IN (0, 1)), " +
+
                     "UNIQUE(" +
                     RegistroTarea.COLUMN_TAREA_ID + ", " +
                     RegistroTarea.COLUMN_INICIO_PROGRAMADO + "), " +
@@ -238,12 +246,13 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
      * La versión 2 incorpora la columna "eliminada" a la tabla de tareas.
      * La versión 3 incorpora el UID de Firebase Authentication.
      * La versión 4 incorpora el identificador remoto de cada tarea.
+     * La version 5 incorpora la sincronizacion de Firebase con SQLlite para recuperar y sincronizar datos.
+     * La versión 6 incorpora el identificador remoto, las URL de las fotografías y la marca de sincronización de las realizaciones.
      *
      * @param db Conexión a la base de datos que se actualizará.
      * @param oldVersion Versión anterior del esquema.
      * @param newVersion Nueva versión solicitada por el Helper.
-     * @throws android.database.sqlite.SQLiteException
-     *         Si falla una modificación del esquema.
+     * @throws android.database.sqlite.SQLiteException Si falla una modificación del esquema.
      */
     @Override
     public void onUpgrade(
@@ -296,6 +305,34 @@ public class ProcrastinotDbHelper extends SQLiteOpenHelper {
                             + " ADD COLUMN " + Tareas.COLUMN_SYNC_PENDIENTE
                             + " INTEGER NOT NULL DEFAULT 1"
                             + " CHECK (" + Tareas.COLUMN_SYNC_PENDIENTE
+                            + " IN (0, 1))"
+            );
+        }
+
+        if (oldVersion < 6) {
+            db.execSQL(
+                    "ALTER TABLE " + RegistroTarea.TABLE_NAME
+                            + " ADD COLUMN " + RegistroTarea.COLUMN_FIREBASE_ID
+                            + " TEXT"
+            );
+
+            db.execSQL(
+                    "ALTER TABLE " + RegistroTarea.TABLE_NAME
+                            + " ADD COLUMN " + RegistroTarea.COLUMN_FOTO_ANTES_URL
+                            + " TEXT"
+            );
+
+            db.execSQL(
+                    "ALTER TABLE " + RegistroTarea.TABLE_NAME
+                            + " ADD COLUMN " + RegistroTarea.COLUMN_FOTO_DESPUES_URL
+                            + " TEXT"
+            );
+
+            db.execSQL(
+                    "ALTER TABLE " + RegistroTarea.TABLE_NAME
+                            + " ADD COLUMN " + RegistroTarea.COLUMN_SYNC_PENDIENTE
+                            + " INTEGER NOT NULL DEFAULT 1"
+                            + " CHECK (" + RegistroTarea.COLUMN_SYNC_PENDIENTE
                             + " IN (0, 1))"
             );
         }
